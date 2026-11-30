@@ -23,12 +23,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { compareVersions, isPrerelease } from "../../src/lib/changelog.ts";
+import { compareVersions, isPrerelease, VERSION_PATTERN } from "../../src/lib/changelog.ts";
 import { VERSION_HEADER } from "../../services/updates/src/index.mjs";
 import { SITE } from "../../tools/build-site.mjs";
 import { DOWNLOADS, RELEASE_FILES, releaseFileProblems, updateKey } from "./release.mjs";
 
 const gh = args => spawnSync("gh", args, { encoding: "utf8" });
+/** Whether `v` names a release, not a release candidate: what /latest.json may offer. */
+const isRelease = v => !!v && VERSION_PATTERN.test(v) && !isPrerelease(v);
 const lastLine = text => (text ?? "").trim().split("\n").pop() ?? "";
 
 /** The address installed copies ask for updates, from the updater's endpoint, without the query. */
@@ -45,8 +47,9 @@ export const previewUrl = updates => updates.replace(/\/latest\.json$/, "/previe
  * `latest`; empty once they do. The updates server only hands over GitHub's latest
  * release's latest.json, so that is compared at GitHub, and the server is asked with
  * HEAD, which it answers without counting an update check, naming the version it offers in
- * a header. Its preview feed must offer this version or a newer one: a candidate is offered
- * there, and a release wins over the candidates before it.
+ * a header. For a candidate it must name a release, whichever candidate is out. Its preview
+ * feed must offer this version or a newer one: a candidate is offered there, and a release
+ * wins over the candidates before it.
  */
 export async function liveProblems({ tag, repo, latest, updates, fetch = globalThis.fetch }) {
   const version = tag.replace(/^v/, "");
@@ -70,7 +73,7 @@ export async function liveProblems({ tag, repo, latest, updates, fetch = globalT
   const server = await ask(updates, { method: "HEAD" });
   const serves = server.headers.get(VERSION_HEADER);
   if (server.status !== 200) problems.push(`${updates} answers ${server.status}, not 200.`);
-  else if (candidate && serves === version) problems.push(`${updates} offers ${version}, a release candidate.`);
+  else if (candidate && !isRelease(serves)) problems.push(`${updates} offers ${serves ?? "no version"}, ${isPrerelease(serves ?? "") ? "a release candidate" : "not a release"}.`);
   else if (!candidate && serves !== version) problems.push(`${updates} offers ${serves ?? "no version"}, not ${version}.`);
 
   const preview = previewUrl(updates);

@@ -42,12 +42,12 @@ and CI checks that they exist.
   that key would strand every copy. Once published, "Check the release"
   (`.github/workflows/after-release.yml`, running `.github/scripts/published.mjs`) checks
   it from outside: the files again, GitHub's record of how each was built, that installed
-  copies are offered it (or, for a candidate, only those with preview updates on, whose
-  feed must offer it or something newer), the Download page and What's new, and the
-  browser version's deployment. It asks the updates Worker only with HEAD, as a GET counts
-  as an installed copy checking for updates; a HEAD names the version a feed offers in a
-  header (`VERSION_HEADER` in `services/updates/src/index.mjs`), so the Worker must be
-  deployed before a release is checked.
+  copies are offered it (or, for a candidate, only those with preview updates on: their
+  feed must offer it or something newer, and the others' a release), the Download page and
+  What's new, and the browser version's deployment. It asks the updates Worker only with
+  HEAD, as a GET counts as an installed copy checking for updates; a HEAD names the version
+  a feed offers in a header (`VERSION_HEADER` in `services/updates/src/index.mjs`), so the
+  Worker must be deployed before a release is checked.
   Publishing also deploys the browser version (`.github/workflows/web.yml`) to
   Cloudflare Pages, in the project `strandivo-app`: a release to `app.strandivo.com`, a
   pre-release to the preview address `next.strandivo-app.pages.dev`, never a merge to

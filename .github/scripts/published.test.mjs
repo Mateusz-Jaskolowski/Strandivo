@@ -97,6 +97,11 @@ test("a release candidate is offered only on the preview feed, and isn't looked 
     "Installed copies are offered 0.5.0-rc.1, a release candidate.",
     `${updates} offers 0.5.0-rc.1, a release candidate.`
   ]);
+  // Another candidate, or no version at all, where a release should be.
+  for (const [serves, says] of [["0.5.0-rc.1", "0.5.0-rc.1, a release candidate"], [null, "no version, not a release"], ["other", "other, not a release"]]) {
+    const stray = web({ released: "0.4.0", latest: manifest("0.4.0"), serves, previews: "0.5.0-rc.2" });
+    assert.deepEqual(await liveProblems({ tag: "v0.5.0-rc.2", repo, latest: manifest("0.5.0-rc.2"), updates, fetch: stray.fetch }), [`${updates} offers ${says}.`], String(serves));
+  }
   // Not on the preview feed yet: still the release before it.
   const waiting = web({ released: "0.4.0", latest: manifest("0.4.0"), previews: "0.4.0" });
   assert.deepEqual(await liveProblems({ tag: "v0.5.0-rc.1", repo, latest: manifest("0.5.0-rc.1"), updates, fetch: waiting.fetch }), [

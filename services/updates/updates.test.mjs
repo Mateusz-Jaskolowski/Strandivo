@@ -2,15 +2,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // The updates Worker, with GitHub replaced by a stub. Run with: npm test
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { candidateManifest, candidatesIn, checkKey, COUNT_SQL, handle, LATEST, RELEASES_FEED, VERSION_HEADER } from "./src/index.mjs";
 
 const manifest = { version: "0.2.0", notes: "", pub_date: "2026-11-06T10:00:00Z", platforms: { "darwin-aarch64": { signature: "s", url: "u" } } };
 const ask = (path = "/latest.json?target=darwin&arch=aarch64&version=0.1.0", method = "GET") =>
   new Request(`https://updates.strandivo.com${path}`, { method });
+/**
+ * Addresses `github` was asked for besides the release's manifest. They are checked after
+ * each test, as an assertion in the stub would throw into the Worker, which catches it.
+ */
+const strayAsks = [];
+afterEach(() => assert.deepEqual(strayAsks.splice(0), [], "asked GitHub for more than the release's manifest"));
+/** GitHub with the release's manifest alone. */
 const github = (status, body) => async url => {
-  assert.equal(url, LATEST);
+  if (url !== LATEST) {
+    strayAsks.push(url);
+    return new Response("Not Found", { status: 404 });
+  }
   return new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
 };
 
@@ -75,6 +85,20 @@ const preview = async (files, method = "GET") => {
   const res = await handle(ask("/preview.json?target=darwin&arch=aarch64&version=0.6.0", method), gh.fetchUrl);
   return { res, asked: gh.asked, version: res.status === 200 ? res.headers.get(VERSION_HEADER) : null };
 };
+
+test("/latest.json offers the release alone, beside a newer release candidate", async () => {
+  const files = { [LATEST]: release("0.6.0"), [RELEASES_FEED]: feedOf("0.7.0-rc.1", "0.6.0"), [candidateManifest("0.7.0-rc.1")]: release("0.7.0-rc.1") };
+  const gh = githubWith(files);
+  for (const method of ["GET", "HEAD"]) {
+    const res = await handle(ask("/latest.json?target=darwin&arch=aarch64&version=0.5.0", method), gh.fetchUrl);
+    assert.equal(res.status, 200, method);
+    assert.equal(res.headers.get(VERSION_HEADER), "0.6.0", method);
+    assert.equal(await res.text(), method === "GET" ? JSON.stringify(release("0.6.0")) : "");
+  }
+  // It never looks for candidates, and the same files give one on the preview feed.
+  assert.deepEqual(gh.asked, [LATEST, LATEST]);
+  assert.equal((await preview(files)).version, "0.7.0-rc.1");
+});
 
 test("GitHub's feed gives the versions of its pre-releases, from their tags alone", () => {
   assert.deepEqual(candidatesIn(feedOf("0.7.0-rc.2", "0.7.0-rc.1", "0.6.0", "0.6.0-rc.1")), ["0.7.0-rc.2", "0.7.0-rc.1", "0.6.0-rc.1"]);

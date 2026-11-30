@@ -4,9 +4,10 @@ name: Check the release
 # (.github/scripts/published.mjs): its files as published, signed with the key every copy
 # trusts; GitHub's record of how each was built; for a release, that installed copies are
 # offered it, the Download page leads to it and What's new lists it, and for a release
-# candidate that no copy is offered it; and that the browser version deployed. A failed
-# run is emailed like any other. `npm run release:follow` waits for this run and shows its
-# result. Actions tab → "Check the release" → "Run workflow" checks a release again.
+# candidate that only copies with preview updates on are offered it; and that the browser
+# version deployed. A failed run is emailed like any other. `npm run release:follow` waits
+# for this run and shows its result. Actions tab → "Check the release" → "Run workflow"
+# checks a release again.
 #
 # It holds no secret and writes nothing, so it can run at any time.
 on:

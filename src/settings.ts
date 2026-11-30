@@ -54,6 +54,11 @@ export interface Settings {
   /** Ask updates.strandivo.com for a new version once a day (src/updates.ts). */
   checkForUpdates: boolean;
   /**
+   * Offer release candidates too (its preview feed), for automatic and manual checks alike.
+   * Off until the user turns it on; turning it off never goes back to an older version.
+   */
+  previewUpdates: boolean;
+  /**
    * Send anonymous usage statistics (src/usage.ts). In the app, off until the user turns it
    * on; in a browser, on until they turn it off, as the welcome window says.
    */
@@ -113,6 +118,7 @@ export const DEFAULT_SETTINGS: Settings = {
   offerDetection: true,
   sidebar: { order: DEFAULT_SIDEBAR_ORDER, folded: [] },
   checkForUpdates: true,
+  previewUpdates: false,
   shareUsage: !isDesktop,
   welcomeSeen: 0
 };

@@ -7,14 +7,15 @@
 // never a dialog. Installing goes through the ordinary quit (src-tauri/src/updates.rs),
 // so unsaved tabs are asked about first, and it never restarts on its own. After an
 // update, the start says so in the same strip, which goes once it has been seen a while;
-// Help → What's New… shows this copy's notes whenever they are wanted.
+// Help → What's New… shows this copy's notes whenever they are wanted. With Include preview
+// updates on, checks ask the preview feed, which offers release candidates too.
 
 import { h, toast } from "./ui/dom.ts";
 import { iconSvg } from "./ui/icons.ts";
 import { openDialog } from "./ui/modal.ts";
-import { appVersion, canUpdate, checkForUpdate, downloadUpdate, openWhatsNew, restartToUpdate, takeUpdateFailure, type UpdateInfo } from "./platform.ts";
-import { dueForCheck, parseMemory, progressText, shouldOffer, wasUpdated, type UpdateMemory } from "./lib/updates.ts";
-import { releaseNotesFor, shortNotes } from "./lib/changelog.ts";
+import { appVersion, canUpdate, checkForUpdate, downloadUpdate, dropPreviewUpdate, openWhatsNew, restartToUpdate, takeUpdateFailure, type UpdateInfo } from "./platform.ts";
+import { dueForCheck, onChannel, parseMemory, progressText, shouldOffer, versionLabel, wasUpdated, type UpdateMemory } from "./lib/updates.ts";
+import { isPrerelease, releaseNotesFor, shortNotes } from "./lib/changelog.ts";
 import { loadSettings, onSettingsChanged } from "./settings.ts";
 import { track } from "./usage.ts";
 // The notes of the version this copy is, built in: shown after an update, with no network.
@@ -69,13 +70,15 @@ export interface Updates {
 
 /**
  * A version's short notes in a small dialog, with the full notes a click away on
- * strandivo.com. `lines` are plain text; with none, the dialog only points to the website.
+ * strandivo.com, or for a release candidate, which the website doesn't list, on its GitHub
+ * release. `lines` are plain text; with none, the dialog only points there.
  */
 export function showWhatsNew(version: string, lines: string[]) {
+  const where = isPrerelease(version) ? "GitHub" : "strandivo.com";
   const dlg = openDialog({ title: `What's new in Strandivo ${version}`, width: 480 });
-  dlg.body.replaceChildren(...(lines.length ? lines : ["Release notes for this version are on strandivo.com."]).map(l => h("p", { class: "sv-whats-new" }, l)));
+  dlg.body.replaceChildren(...(lines.length ? lines : [`Release notes for this version are on ${where}.`]).map(l => h("p", { class: "sv-whats-new" }, l)));
   dlg.footer.replaceChildren(
-    h("button", { type: "button", class: "sv-btn", onclick: () => void openWhatsNew(version).catch(e => toast(errorText(e), "error", 6000)) }, "More on strandivo.com"),
+    h("button", { type: "button", class: "sv-btn", onclick: () => void openWhatsNew(version).catch(e => toast(errorText(e), "error", 6000)) }, `More on ${where}`),
     h("button", { type: "button", class: "sv-btn sv-btn-primary", onclick: () => dlg.close() }, "Close")
   );
 }
@@ -88,6 +91,12 @@ export function startUpdates(until: Promise<unknown> = Promise.resolve()): Updat
   let found: UpdateInfo | null = null;
   let downloading = false;
   let ready = false;
+  /** The update the strip is about (its offer, download or failure), if it is about one. */
+  let about: UpdateInfo | null = null;
+  /** Preview updates were turned on or off while busy: check on the new channel after. */
+  let channelChanged = false;
+  /** Nothing is checked on its own until `until` settles. */
+  let held = true;
 
   const button = (label: string, onclick: () => void, primary = false) =>
     h("button", { type: "button", class: `sv-btn sv-btn-small${primary ? " sv-btn-primary" : ""}`, onclick }, label);
@@ -95,6 +104,7 @@ export function startUpdates(until: Promise<unknown> = Promise.resolve()): Updat
   function hide() {
     el.hidden = true;
     el.replaceChildren();
+    about = null;
   }
 
   /** Puts a message in the strip; returns its text, which is in the strip while it shows. */
@@ -102,6 +112,7 @@ export function startUpdates(until: Promise<unknown> = Promise.resolve()): Updat
     const shown = h("span", { class: "sv-offer-text" }, text);
     el.replaceChildren(iconSvg(icon, 16), shown, ...actions);
     el.hidden = false;
+    about = null;
     return shown;
   }
 
@@ -109,12 +120,13 @@ export function startUpdates(until: Promise<unknown> = Promise.resolve()): Updat
     if (!found) return;
     const u = found;
     if (ready) {
-      show("download", `Strandivo ${u.version} is ready to install.`, button("Restart now", () => void restart(), true), button("Later", hide));
+      show("download", `Strandivo ${versionLabel(u.version)} is ready to install.`, button("Restart now", () => void restart(), true), button("Later", hide));
+      about = u;
       return;
     }
     show(
       "download",
-      `Strandivo ${u.version} is available.`,
+      `Strandivo ${versionLabel(u.version)} is available.`,
       button("What's new…", () => showWhatsNew(u.version, shortNotes(u.notes))),
       button("Install and restart", () => void install(), true),
       button("Skip this version", () => {
@@ -123,6 +135,7 @@ export function startUpdates(until: Promise<unknown> = Promise.resolve()): Updat
       }),
       button("Later", hide)
     );
+    about = u;
   }
 
   async function install() {
@@ -132,24 +145,31 @@ export function startUpdates(until: Promise<unknown> = Promise.resolve()): Updat
     const progress = h("span", { class: "sv-offer-text" }, progressText(0, null));
     el.replaceChildren(iconSvg("download", 16), progress);
     el.hidden = false;
+    about = u;
     try {
       await downloadUpdate(p => (progress.textContent = progressText(p.downloaded, p.total)));
       downloading = false;
-      if (found !== u) return;
+      // Preview updates were turned off meanwhile, which dropped this one.
+      if (found !== u) return checkAfterChannelChange();
       ready = true;
       await restart();
     } catch (e) {
       downloading = false;
+      if (found !== u) return checkAfterChannelChange();
       show("warn", errorText(e), button("Try again", () => void install()), button("Later", hide));
+      about = u;
     }
   }
 
   async function restart() {
+    const u = found;
     try {
       // Quits once unsaved tabs are dealt with; if the user keeps one open, the strip stays.
       await restartToUpdate();
     } catch (e) {
+      if (found !== u) return;
       show("warn", errorText(e), button("Later", hide));
+      about = u;
       return;
     }
     showOffer();
@@ -163,12 +183,14 @@ export function startUpdates(until: Promise<unknown> = Promise.resolve()): Updat
     }
     checking = true;
     try {
-      const u = await checkForUpdate();
+      const u = await checkForUpdate(loadSettings().previewUpdates === true);
       remember({ lastCheck: Date.now() });
       if (!u) {
         if (asked) toast("Strandivo is up to date.", "success", 4000);
         return;
       }
+      // Asked on the preview feed just before preview updates were turned off.
+      if (!onChannel(u.version, loadSettings().previewUpdates === true)) return void dropPreviewUpdate().catch(() => {});
       if (!shouldOffer(u.version, remembered(), asked)) return;
       if (found?.version !== u.version) ready = u.ready;
       else ready ||= u.ready;
@@ -179,10 +201,39 @@ export function startUpdates(until: Promise<unknown> = Promise.resolve()): Updat
       if (asked) toast(errorText(e), "error", 8000);
     } finally {
       checking = false;
+      checkAfterChannelChange();
     }
   }
 
-  let held = true;
+  /**
+   * Include preview updates was turned on or off: with automatic checks on, check on the new
+   * channel at once, rather than a day later, or once the check or download under way ends.
+   */
+  function checkOnChannel() {
+    if (held || !loadSettings().checkForUpdates) return;
+    if (checking || downloading) channelChanged = true;
+    else void check(false);
+  }
+
+  function checkAfterChannelChange() {
+    if (!channelChanged) return;
+    channelChanged = false;
+    checkOnChannel();
+  }
+
+  /**
+   * Preview updates were turned off: a preview on offer goes, with its download, and a
+   * preview already installed stays until a newer release is offered.
+   */
+  function dropPreview() {
+    if (found && isPrerelease(found.version)) {
+      found = null;
+      ready = false;
+    }
+    if (about && isPrerelease(about.version)) hide();
+    void dropPreviewUpdate().catch(() => {});
+  }
+
   const checkIfDue = () => {
     if (!held && dueForCheck(remembered(), Date.now(), loadSettings().checkForUpdates)) void check(false);
   };
@@ -213,7 +264,7 @@ export function startUpdates(until: Promise<unknown> = Promise.resolve()): Updat
     if (!el.hidden) return;
     const note = show(
       "download",
-      `Strandivo was updated to ${version}.`,
+      `Strandivo was updated to ${versionLabel(version)}.`,
       button("What's new…", () => {
         hide();
         showOwnNotes(version);
@@ -242,8 +293,16 @@ export function startUpdates(until: Promise<unknown> = Promise.resolve()): Updat
     setTimeout(checkIfDue, FIRST_CHECK_MS);
   });
   setInterval(checkIfDue, RECHECK_MS);
-  // Turning checks back on in Settings checks then, if a day has passed.
-  onSettingsChanged(s => s.checkForUpdates && checkIfDue());
+  // Turning checks back on in Settings checks then, if a day has passed; changing the
+  // channel checks at once.
+  let preview = loadSettings().previewUpdates === true;
+  onSettingsChanged(s => {
+    if ((s.previewUpdates === true) !== preview) {
+      preview = s.previewUpdates === true;
+      if (!preview) dropPreview();
+      checkOnChannel();
+    } else if (s.checkForUpdates) checkIfDue();
+  });
 
   function offerReload() {
     show("download", "Strandivo has been updated. Reload the page to continue.", button("Reload", () => location.reload(), true));

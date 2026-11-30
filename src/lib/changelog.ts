@@ -70,6 +70,15 @@ export function shortNotes(notes: string | null | undefined): string[] {
 /** The website's page for a version's notes; built here, never taken from the server. */
 export const changesUrl = (version: string) => `https://strandivo.com/changes#v${version}`;
 
+/** A version's release on GitHub (src-tauri/src/updates.rs builds the same address). */
+export const releaseUrl = (version: string) => `https://github.com/Mateusz-Jaskolowski/Strandivo/releases/tag/v${version}`;
+
+/**
+ * Where a version's full notes are: strandivo.com for a release, and the GitHub release for
+ * a release candidate, which the website never lists.
+ */
+export const notesUrl = (version: string) => (isPrerelease(version) ? releaseUrl(version) : changesUrl(version));
+
 /**
  * What is wrong with short notes for the app to show, or null: they are shown as plain
  * text, a few lines at most, and not at all if they name an address.
@@ -96,6 +105,38 @@ function unreleasedSpan(lf: string) {
 
 /** A release candidate's version, such as 0.4.0-rc.1: tried before it is released. */
 export const isPrerelease = (version: string) => VERSION_PATTERN.test(version) && version.includes("-");
+
+/**
+ * -1, 0 or 1 as version a comes before, with or after b, by semver's rules, and so as the
+ * updater orders them: a pre-release comes before its release, and its parts compare as
+ * numbers where both are (0.7.0-rc.2 < 0.7.0-rc.10 < 0.7.0). Anything that isn't a
+ * version comes before every version. The release script uses it, and the updates Worker
+ * bundles it to choose between a release and a candidate (services/updates/), so a change
+ * here is deployed there too.
+ */
+export function compareVersions(a: string, b: string): number {
+  const valid = [VERSION_PATTERN.test(a), VERSION_PATTERN.test(b)];
+  if (!valid[0] || !valid[1]) return Number(valid[0]) - Number(valid[1]);
+  const parse = (v: string) => {
+    const dash = v.indexOf("-");
+    const core = dash < 0 ? v : v.slice(0, dash);
+    return { nums: core.split(".").map(Number), pre: dash < 0 ? null : v.slice(dash + 1).split(".") };
+  };
+  const sign = (d: number) => (d < 0 ? -1 : d > 0 ? 1 : 0);
+  const x = parse(a);
+  const y = parse(b);
+  for (let i = 0; i < 3; i++) if (x.nums[i] !== y.nums[i]) return sign(x.nums[i] - y.nums[i]);
+  if (!x.pre || !y.pre) return x.pre ? -1 : y.pre ? 1 : 0;
+  for (let i = 0; i < Math.min(x.pre.length, y.pre.length); i++) {
+    const [p, q] = [x.pre[i], y.pre[i]];
+    if (p === q) continue;
+    const [pn, qn] = [/^\d+$/.test(p), /^\d+$/.test(q)];
+    if (pn && qn) return sign(Number(p) - Number(q));
+    if (pn !== qn) return pn ? -1 : 1;
+    return p < q ? -1 : 1;
+  }
+  return sign(x.pre.length - y.pre.length);
+}
 
 /**
  * The notes a release goes out with. A release has its own section; a release candidate

@@ -6,7 +6,7 @@
 
 import type { AlignResponse } from "./lib/types.ts";
 import type { DetectRequest, DetectResponse } from "./lib/detect.ts";
-import { changesUrl } from "./lib/changelog.ts";
+import { notesUrl } from "./lib/changelog.ts";
 import { issueContext, newIssueUrl, type FeedbackReport, type SystemInfo } from "./lib/feedback.ts";
 import { recordError } from "./feedback.ts";
 import { randomDigits, usageSession, validUsageKey, WEB_USAGE_ENDPOINT, webUsageBody, type UsageEvent } from "./lib/usage.ts";
@@ -314,11 +314,14 @@ export interface UpdateProgress {
 
 /** What a test supplies in place of the update server, so e2e never reaches it. */
 export interface UpdateHook {
-  check(): Promise<UpdateInfo | null>;
+  /** `preview`: asked on the preview feed, which offers release candidates too. */
+  check(preview: boolean): Promise<UpdateInfo | null>;
   download(onProgress: (p: UpdateProgress) => void): Promise<void>;
   restart(): Promise<void>;
-  /** Stands in for opening a version's notes on strandivo.com. */
+  /** Stands in for opening a version's notes on strandivo.com or GitHub. */
   whatsNew?(version: string): Promise<void>;
+  /** Stands in for the shell forgetting a preview it found or downloaded. */
+  dropPreview?(): Promise<void>;
 }
 
 const updateHook = () => (window as unknown as { __strandivoUpdate?: UpdateHook }).__strandivoUpdate;
@@ -326,11 +329,21 @@ const updateHook = () => (window as unknown as { __strandivoUpdate?: UpdateHook 
 /** Whether this window can update the app: only the desktop app can, or a test's hook. */
 export const canUpdate = () => isDesktop || !!updateHook();
 
-/** Asks updates.strandivo.com for a newer version; null when this one is the latest. */
-export function checkForUpdate(): Promise<UpdateInfo | null> {
+/**
+ * Asks updates.strandivo.com for a newer version; null when this one is the latest.
+ * `preview` asks its preview feed, which offers a newer release candidate too.
+ */
+export function checkForUpdate(preview: boolean): Promise<UpdateInfo | null> {
   const hook = updateHook();
-  if (hook) return hook.check();
-  return invoke<UpdateInfo | null>("check_update");
+  if (hook) return hook.check(preview);
+  return invoke<UpdateInfo | null>("check_update", { preview });
+}
+
+/** Forgets a preview the last check found, and its download, as preview updates were turned off. */
+export async function dropPreviewUpdate(): Promise<void> {
+  const hook = updateHook();
+  if (hook) return hook.dropPreview?.();
+  if (isDesktop) return invoke<void>("drop_preview_update");
 }
 
 /** Downloads the update the last check found; the shell checks its signature. */
@@ -356,12 +369,15 @@ export async function openProjectPage(which: "website" | "github"): Promise<void
   window.open(which === "website" ? "https://strandivo.com" : "https://github.com/Mateusz-Jaskolowski/Strandivo", "_blank", "noopener");
 }
 
-/** Opens a version's notes on strandivo.com in the browser (the shell checks the version). */
+/**
+ * Opens a version's notes in the browser: on strandivo.com, or a release candidate's on
+ * GitHub (`notesUrl`). The shell checks the version and builds the address itself.
+ */
 export async function openWhatsNew(version: string): Promise<void> {
   const hook = updateHook();
   if (hook) return hook.whatsNew?.(version);
   if (isDesktop) return invoke<void>("open_whats_new", { version });
-  window.open(changesUrl(version), "_blank", "noopener");
+  window.open(notesUrl(version), "_blank", "noopener");
 }
 
 /** This copy's version; null in a browser, which has none. */

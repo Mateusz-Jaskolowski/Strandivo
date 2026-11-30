@@ -3450,6 +3450,27 @@ async function main() {
     await s.click("//*[contains(@class,'sv-update')]//button[normalize-space()='Later']", "xpath");
     check("Later hides the strip", await s.waitFor("document.querySelector('.sv-update')?.hidden === true", 3000));
 
+    // Preview updates: a release candidate is offered only while they are on, labelled as one.
+    await s.exec(`Object.assign(window.__e2eUpdate, { feeds: [], dropped: 0 });
+      window.__strandivoUpdate.check = async preview => {
+        window.__e2eUpdate.feeds.push(preview ? "preview" : "stable");
+        return preview ? { version: "9.9.10-rc.1", currentVersion: "0.1.0", notes: "Try the new maps.", ready: false } : null;
+      };
+      window.__strandivoUpdate.dropPreview = async () => { window.__e2eUpdate.dropped++; };`);
+    await s.exec("window.__strandivo.saveSettings({ previewUpdates: true })");
+    check("Turning preview updates on asks the preview feed at once, and labels what it offers", await s.waitFor(`window.__e2eUpdate.feeds[0] === "preview" && /Strandivo 9\\.9\\.10-rc\\.1 \\(preview\\) is available/.test(${updateStrip}?.textContent)`, 5000), await s.exec(`return JSON.stringify(window.__e2eUpdate.feeds) + " " + (${updateStrip}?.textContent ?? "no strip")`));
+    await s.shot("12c-preview-offered");
+    await s.click("//*[contains(@class,'sv-update')]//button[normalize-space()=\"What's new…\"]", "xpath");
+    await s.waitFor("/9\\.9\\.10-rc\\.1/.test(document.querySelector('.sv-dialog-title')?.textContent)", 3000);
+    await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='More on GitHub']", "xpath");
+    check("A preview's notes are on its GitHub release, as the website lists releases only", await s.waitFor("window.__e2eUpdate.notesFor.includes('9.9.10-rc.1')", 3000));
+    await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Close']", "xpath");
+    await s.waitFor("!document.querySelector('.sv-dialog')", 3000);
+    await s.execAsync("const done = arguments[arguments.length - 1]; window.__strandivo.checkForUpdates().then(() => done(true), e => done(String(e)));");
+    check("Check for Updates… asks the feed Settings chose", await s.exec("return window.__e2eUpdate.feeds.at(-1) === 'preview'"));
+    await s.exec("window.__strandivo.saveSettings({ previewUpdates: false })");
+    check("Turning preview updates off drops the preview, then asks for a release", await s.waitFor("window.__e2eUpdate.dropped === 1 && document.querySelector('.sv-update').hidden === true && window.__e2eUpdate.feeds.at(-1) === 'stable'", 5000), await s.exec("return JSON.stringify(window.__e2eUpdate)"));
+
     // After an update: the start says so once, in the same strip.
     await s.exec("localStorage.setItem('strandivo.updates', JSON.stringify({ shownVersion: '0.0.1' }));");
     await s.execAsync("const done = arguments[arguments.length - 1]; window.__strandivo.announceUpdate().then(() => done(true), e => done(String(e)));");

@@ -7,23 +7,8 @@ import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compareVersions, jobProgress, openCandidatesProblem, publishArgs, pullRequestBody, wrap } from "./release.mjs";
+import { jobProgress, openCandidatesProblem, publishArgs, pullRequestBody, wrap } from "./release.mjs";
 import { setVersion } from "./set-version.mjs";
-
-test("versions are compared by number, a pre-release before its release", () => {
-  assert.equal(compareVersions("0.3.0", "0.2.1"), 1);
-  assert.equal(compareVersions("0.10.0", "0.9.9"), 1);
-  assert.equal(compareVersions("0.2.1", "0.2.1"), 0);
-  assert.equal(compareVersions("1.0.0-beta.1", "1.0.0"), -1);
-  assert.equal(compareVersions("1.0.0", "1.0.0-beta.1"), 1);
-  assert.equal(compareVersions("0.2.1", "1.0.0-beta.1"), -1);
-  // Release candidates: in order among themselves, and before their release.
-  assert.equal(compareVersions("0.4.0-rc.1", "0.3.1"), 1);
-  assert.equal(compareVersions("0.4.0-rc.2", "0.4.0-rc.10"), -1);
-  assert.equal(compareVersions("0.4.0-rc.1", "0.4.0"), -1);
-  assert.equal(compareVersions("0.4.0-rc", "0.4.0-rc.1"), -1);
-  assert.equal(compareVersions("0.4.0-1", "0.4.0-rc"), -1);
-});
 
 test("the pull request quotes the short notes and says what comes next", () => {
   const body = pullRequestBody("0.3.0", { summary: "Faster maps.", details: "- Labels." });

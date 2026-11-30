@@ -59,6 +59,12 @@ anything that identifies your copy of the app. It runs on Cloudflare.
 You can turn automatic checks off in the welcome window or in Settings → Updates and
 privacy. Check for Updates… still works when you ask.
 
+"Include preview updates", in the same place, is off unless you turn it on. While it is
+on, the app asks the service's preview feed instead, at the same address. The request
+carries the same three things and is counted the same way, without noting which feed it
+asked. The service replies with a release candidate's details when one is newer than the
+latest release, which it looks up in GitHub's public list of releases.
+
 ## Installing an update
 
 When you choose to install an update, the app downloads it from GitHub, where Strandivo's

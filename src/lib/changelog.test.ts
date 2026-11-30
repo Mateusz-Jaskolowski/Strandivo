@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { changesUrl, isPrerelease, looksLikeAddress, notesFor, parseChangelog, releaseNotesFor, releaseUnreleased, shortNotes, summaryProblem, unreleasedProblem } from "./changelog.ts";
+import { changesUrl, compareVersions, isPrerelease, looksLikeAddress, notesFor, notesUrl, parseChangelog, releaseNotesFor, releaseUnreleased, shortNotes, summaryProblem, unreleasedProblem } from "./changelog.ts";
 
 const sample = `# What's new
 
@@ -46,6 +46,41 @@ test("notes from the server are cut to a few plain lines", () => {
 
 test("the website's address is built from the version alone", () => {
   assert.equal(changesUrl("0.3.0"), "https://strandivo.com/changes#v0.3.0");
+});
+
+test("a release candidate's notes are on its GitHub release, as the website never lists one", () => {
+  assert.equal(notesUrl("0.3.0"), "https://strandivo.com/changes#v0.3.0");
+  assert.equal(notesUrl("0.7.0-rc.1"), "https://github.com/Mateusz-Jaskolowski/Strandivo/releases/tag/v0.7.0-rc.1");
+});
+
+test("versions are compared by number, a pre-release before its release", () => {
+  assert.equal(compareVersions("0.3.0", "0.2.1"), 1);
+  assert.equal(compareVersions("0.10.0", "0.9.9"), 1);
+  assert.equal(compareVersions("0.2.1", "0.2.1"), 0);
+  assert.equal(compareVersions("1.0.0-beta.1", "1.0.0"), -1);
+  assert.equal(compareVersions("1.0.0", "1.0.0-beta.1"), 1);
+  assert.equal(compareVersions("0.2.1", "1.0.0-beta.1"), -1);
+  // Release candidates: in order among themselves, and before their release.
+  assert.equal(compareVersions("0.4.0-rc.1", "0.3.1"), 1);
+  assert.equal(compareVersions("0.4.0-rc.2", "0.4.0-rc.10"), -1);
+  assert.equal(compareVersions("0.4.0-rc.1", "0.4.0"), -1);
+  assert.equal(compareVersions("0.4.0-rc", "0.4.0-rc.1"), -1);
+  assert.equal(compareVersions("0.4.0-1", "0.4.0-rc"), -1);
+});
+
+test("versions are ordered as the updater orders them", () => {
+  // From the oldest; each one is offered over every one before it.
+  const ordered = ["0.6.0", "0.7.0-alpha", "0.7.0-alpha.1", "0.7.0-beta", "0.7.0-beta.2", "0.7.0-beta.11", "0.7.0-rc.1", "0.7.0-rc.2", "0.7.0-rc.10", "0.7.0", "0.7.1", "0.10.0", "1.0.0"];
+  for (let i = 0; i < ordered.length; i++) {
+    for (let j = 0; j < ordered.length; j++) {
+      assert.equal(compareVersions(ordered[i], ordered[j]), Math.sign(i - j), `${ordered[i]} against ${ordered[j]}`);
+    }
+  }
+  // Anything else comes before every version, as a manifest from the server may hold anything.
+  assert.equal(compareVersions("latest", "0.0.1"), -1);
+  assert.equal(compareVersions("0.0.1", ""), 1);
+  assert.equal(compareVersions("oops", "nope"), 0);
+  assert.deepEqual(["0.7.0", "0.7.0-rc.2", "0.6.0", "0.7.0-rc.10"].sort(compareVersions), ["0.6.0", "0.7.0-rc.2", "0.7.0-rc.10", "0.7.0"]);
 });
 
 test("CHANGELOG.md's short notes are plain and short, as the app shows them", () => {

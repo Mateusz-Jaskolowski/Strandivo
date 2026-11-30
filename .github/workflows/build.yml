@@ -162,8 +162,8 @@ jobs:
             echo EOF
           } >> "$GITHUB_OUTPUT"
       # A release candidate (v0.4.0-rc.1) is drafted as a pre-release, which GitHub never
-      # makes "latest": the updates Worker and the Download page follow "latest", so no copy
-      # is offered it, even if it is published by mistake as it is.
+      # makes "latest": the updates Worker's stable feed and the Download page follow
+      # "latest", so only copies with preview updates on are offered it once published.
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           draft: true

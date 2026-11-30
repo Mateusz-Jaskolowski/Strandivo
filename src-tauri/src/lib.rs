@@ -795,6 +795,7 @@ pub fn run() {
             updates::check_update,
             updates::download_update,
             updates::restart_to_update,
+            updates::drop_preview_update,
             updates::open_whats_new,
             updates::take_update_failure,
             crash::take_crash_report,

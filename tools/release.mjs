@@ -42,36 +42,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
-import { isPrerelease, releaseNotesFor, releaseUnreleased, unreleasedProblem } from "../src/lib/changelog.ts";
+import { compareVersions, isPrerelease, releaseNotesFor, releaseUnreleased, unreleasedProblem } from "../src/lib/changelog.ts";
 import { attestationProblems } from "../.github/scripts/published.mjs";
 import { changelogProblem, releaseFileProblems, updateKey, versionProblems, versions } from "../.github/scripts/release.mjs";
 import { setVersion, VERSION } from "./set-version.mjs";
-
-/**
- * -1, 0 or 1 as version a comes before, with or after b, by semver's rules: a pre-release
- * comes before its release, and its parts compare as numbers where both are (rc.2 < rc.10).
- */
-export function compareVersions(a, b) {
-  const parse = v => {
-    const dash = v.indexOf("-");
-    const core = dash < 0 ? v : v.slice(0, dash);
-    return { nums: core.split(".").map(Number), pre: dash < 0 ? null : v.slice(dash + 1).split(".") };
-  };
-  const sign = d => (d < 0 ? -1 : d > 0 ? 1 : 0);
-  const x = parse(a);
-  const y = parse(b);
-  for (let i = 0; i < 3; i++) if (x.nums[i] !== y.nums[i]) return sign(x.nums[i] - y.nums[i]);
-  if (!x.pre || !y.pre) return x.pre ? -1 : y.pre ? 1 : 0;
-  for (let i = 0; i < Math.min(x.pre.length, y.pre.length); i++) {
-    const [p, q] = [x.pre[i], y.pre[i]];
-    if (p === q) continue;
-    const [pn, qn] = [/^\d+$/.test(p), /^\d+$/.test(q)];
-    if (pn && qn) return sign(Number(p) - Number(q));
-    if (pn !== qn) return pn ? -1 : 1;
-    return p < q ? -1 : 1;
-  }
-  return sign(x.pre.length - y.pre.length);
-}
 
 /** The pull request's text: the notes as they will be released, and what comes next. */
 export function pullRequestBody(version, notes) {

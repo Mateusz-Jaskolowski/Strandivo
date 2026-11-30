@@ -16,6 +16,12 @@ with Unreleased's notes and leaves them where they are.
 
 ## Unreleased
 
+- **Preview updates.** Turn on Include preview updates in Settings → Updates and privacy
+  to be offered each release candidate through the app's own updates, then the release
+  itself. Previews are labelled, their notes are on GitHub, and they install the same
+  way, only when you choose. Turning it off keeps the version you have until the next
+  release.
+
 ## 0.6.0
 
 Primers have a new inspector and one dialog for adding or editing them. The PCR product

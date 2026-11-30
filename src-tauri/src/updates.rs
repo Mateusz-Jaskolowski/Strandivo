@@ -9,6 +9,10 @@
 //! If the user cancels that quit, the download stays here for the next "Restart".
 //! That is also why the updater plugin's own commands aren't in the capability: the page
 //! has no way to install anything itself.
+//!
+//! With Include preview updates on, the page asks for the preview feed, which also offers
+//! a newer release candidate. Only the address differs: a candidate is signed with the same
+//! key, verified the same way and installed by the same Restart.
 
 use std::sync::Mutex;
 
@@ -21,6 +25,14 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 /// Each version's notes on the website (`changesUrl` in src/lib/changelog.ts says the same).
 const CHANGES: &str = "https://strandivo.com/changes";
+
+/// A release candidate's notes, on its GitHub release, as the website lists releases only
+/// (`releaseUrl` in src/lib/changelog.ts says the same).
+const RELEASES: &str = "https://github.com/Mateusz-Jaskolowski/Strandivo/releases/tag";
+
+/// The preview feed: the newest of the release and the published release candidates. It is
+/// the stable endpoint in tauri.conf.json with another path, so it is on the same host.
+const PREVIEW_ENDPOINT: &str = "https://updates.strandivo.com/preview.json?target={{target}}&arch={{arch}}&version={{current_version}}";
 
 #[derive(Default)]
 pub struct UpdateState {
@@ -80,13 +92,25 @@ fn failure(doing: &str, e: tauri_plugin_updater::Error) -> String {
     }
 }
 
+/// Whether a version is a release candidate (0.7.0-rc.1), offered only on the preview feed.
+fn is_preview(version: &str) -> bool {
+    is_version(version) && version.contains('-')
+}
+
 /// Asks updates.strandivo.com for a newer version. `None` when this is the latest.
+/// `preview` asks the preview feed, which offers a newer release candidate too.
 #[tauri::command]
-pub async fn check_update<R: Runtime>(app: AppHandle<R>) -> Result<Option<UpdateInfo>, String> {
+pub async fn check_update<R: Runtime>(app: AppHandle<R>, preview: bool) -> Result<Option<UpdateInfo>, String> {
     if let Some(why) = unsupported() {
         return Err(why.to_string());
     }
-    let updater = app.updater().map_err(|e| e.to_string())?;
+    let updater = if preview {
+        let url = tauri::Url::parse(PREVIEW_ENDPOINT).map_err(|e| e.to_string())?;
+        app.updater_builder().endpoints(vec![url]).and_then(|b| b.build())
+    } else {
+        app.updater()
+    }
+    .map_err(|e| e.to_string())?;
     let update = updater.check().await.map_err(|e| failure("check for updates", e))?;
     let state = app.state::<SharedUpdates>();
     let mut st = state.lock().unwrap();
@@ -144,6 +168,18 @@ pub async fn download_update<R: Runtime>(app: AppHandle<R>, on_progress: Channel
     Ok(())
 }
 
+/// Preview updates were turned off: forgets a release candidate the last check found, and
+/// its download, so Restart can't install it. A release found stays.
+#[tauri::command]
+pub fn drop_preview_update<R: Runtime>(app: AppHandle<R>) {
+    let state = app.state::<SharedUpdates>();
+    let mut st = state.lock().unwrap();
+    if st.found.as_ref().is_some_and(|(u, _)| is_preview(&u.version)) {
+        st.found = None;
+        st.install_on_quit = false;
+    }
+}
+
 /// Quits to install the downloaded update, asking about unsaved tabs first.
 #[tauri::command]
 pub fn restart_to_update<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
@@ -169,14 +205,23 @@ fn is_version(v: &str) -> bool {
         && (v.len() == core.len() || (!pre.is_empty() && pre.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')))
 }
 
-/// Opens a version's notes on strandivo.com in the browser. The page passes only a version,
-/// which is checked, so this can't be used to open any other address.
+/// Where a version's notes are: strandivo.com, or a release candidate's GitHub release.
+fn notes_url(version: &str) -> String {
+    if is_preview(version) {
+        format!("{RELEASES}/v{version}")
+    } else {
+        format!("{CHANGES}#v{version}")
+    }
+}
+
+/// Opens a version's notes in the browser. The page passes only a version, which is
+/// checked, so this can't be used to open any other address.
 #[tauri::command]
 pub fn open_whats_new<R: Runtime>(app: AppHandle<R>, version: String) -> Result<(), String> {
     if !is_version(&version) {
         return Err(format!("\"{version}\" isn't a version."));
     }
-    app.opener().open_url(format!("{CHANGES}#v{version}"), None::<&str>).map_err(|e| e.to_string())
+    app.opener().open_url(notes_url(&version), None::<&str>).map_err(|e| e.to_string())
 }
 
 /// Why the last install failed, once.
@@ -224,7 +269,7 @@ pub fn finish_quit<R: Runtime>(app: &AppHandle<R>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_version;
+    use super::{is_preview, is_version, notes_url, PREVIEW_ENDPOINT};
 
     #[test]
     fn only_versions_reach_the_address() {
@@ -234,5 +279,22 @@ mod tests {
         for bad in ["", "0.3", "0.3.0.1", "v0.3.0", "0.3.0-", "0.3.0/../x", "0.3.0#a", "0.3.0-a b", "a.b.c"] {
             assert!(!is_version(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_candidates_notes_are_on_github() {
+        assert_eq!(notes_url("0.6.0"), "https://strandivo.com/changes#v0.6.0");
+        assert_eq!(notes_url("0.7.0-rc.1"), "https://github.com/Mateusz-Jaskolowski/Strandivo/releases/tag/v0.7.0-rc.1");
+        assert!(is_preview("0.7.0-rc.1") && !is_preview("0.7.0") && !is_preview("0.7.0-"));
+    }
+
+    /// Every copy keeps the stable endpoint in tauri.conf.json; the preview feed is the same
+    /// address with another path, so it moves with it.
+    #[test]
+    fn the_preview_feed_is_the_stable_endpoint_with_another_path() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let stable = conf["plugins"]["updater"]["endpoints"][0].as_str().unwrap();
+        assert!(stable.contains("/latest.json?"), "{stable}");
+        assert_eq!(PREVIEW_ENDPOINT, stable.replace("/latest.json?", "/preview.json?"));
     }
 }

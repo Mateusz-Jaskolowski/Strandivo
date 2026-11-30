@@ -4,6 +4,8 @@
 // When the app checks for updates and what the strip says (src/updates.ts runs it). No DOM,
 // so it is unit-tested.
 
+import { isPrerelease } from "./changelog.ts";
+
 /** At most one automatic check a day. */
 export const CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
 
@@ -26,6 +28,16 @@ export function dueForCheck(memory: UpdateMemory, now: number, auto: boolean): b
 
 /** Whether to show an update that was found: always when the user asked, else unless skipped. */
 export const shouldOffer = (version: string, memory: UpdateMemory, asked: boolean) => asked || memory.skipped !== version;
+
+/**
+ * Whether an update may be offered on the chosen channel: a preview (a release candidate)
+ * only while Include preview updates is on. A check sent before it was turned off can still
+ * come back with one, which is then dropped, never shown.
+ */
+export const onChannel = (version: string, preview: boolean) => preview || !isPrerelease(version);
+
+/** A version as the strip names it: a release candidate is labelled a preview. */
+export const versionLabel = (version: string) => (isPrerelease(version) ? `${version} (preview)` : version);
 
 /** "Downloading… 45%", or the amount so far when the server didn't say how big it is. */
 export function progressText(downloaded: number, total: number | null | undefined): string {

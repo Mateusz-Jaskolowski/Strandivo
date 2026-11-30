@@ -405,6 +405,14 @@ export function mountSettings(root: HTMLElement, embedded = false, tab?: Setting
             check("Check for updates automatically", s.checkForUpdates !== false, v => commit({ ...s, checkForUpdates: v }))
           )
         : "",
+      // For automatic checks and Check for Updates… alike (src/updates.ts).
+      isDesktop
+        ? row(
+            "Preview updates",
+            "Release candidates to try before each release. Turning this off keeps your version until the next release.",
+            check("Include preview updates", s.previewUpdates === true, v => commit({ ...s, previewUpdates: v }))
+          )
+        : "",
       row(
         "Usage statistics",
         isDesktop

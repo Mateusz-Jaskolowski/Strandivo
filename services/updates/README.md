@@ -1,9 +1,12 @@
 # updates.strandivo.com
 
-The Cloudflare Worker every installed copy of Strandivo asks for updates. It hands over
-`latest.json` from the newest **published** GitHub release (drafts are invisible to it), or
-answers 204, "no update", when there is none or GitHub can't be reached. See
-`src/index.mjs`, and `docs/updates-feedback-usage-plan.md` (part 1) for why it exists.
+The Cloudflare Worker every installed copy of Strandivo asks for updates. At
+`/latest.json` it hands over `latest.json` from the newest **published** GitHub release
+(drafts are invisible to it), or answers 204, "no update", when there is none or GitHub
+can't be reached. At `/preview.json`, which copies with Include preview updates on ask, it
+hands over the newest published release candidate's `latest.json` when that is newer than
+the release, and the release's otherwise. See `src/index.mjs`, and
+`docs/updates-feedback-usage-plan.md` (part 1) for why it exists.
 
 ## Deploying
 
@@ -25,6 +28,12 @@ curl -i "https://updates.strandivo.com/latest.json?target=darwin&arch=aarch64&ve
 ```
 
 Before the first release this answers `204 No Content`; afterwards, the release's manifest.
+A HEAD answers the same without the body and isn't counted; its `strandivo-version` header
+says which version a feed offers, which is how to check the preview feed by hand:
+
+```sh
+curl -sI "https://updates.strandivo.com/preview.json" | grep -i strandivo-version
+```
 
 ## Counting update checks
 
@@ -45,8 +54,8 @@ npx wrangler@4 d1 execute strandivo-update-checks --remote --command "SELECT day
 ```
 
 A copy checks at most once a day on its own, so a day's checks are about the copies in use
-that day; Check for Updates… adds one each time, and a copy with checks turned off is
-missed.
+that day. Check for Updates… adds one each time, and so does turning Include preview
+updates on or off while automatic checks are on. A copy with checks turned off is missed.
 
 ## Tests
 

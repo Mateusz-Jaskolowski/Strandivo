@@ -7,30 +7,19 @@ import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compareVersions, jobProgress, openCandidatesProblem, publishArgs, pullRequestBody, wrap } from "./release.mjs";
+import { jobProgress, openCandidatesProblem, publishArgs, pullRequestBody, wrap } from "./release.mjs";
 import { setVersion } from "./set-version.mjs";
-
-test("versions are compared by number, a pre-release before its release", () => {
-  assert.equal(compareVersions("0.3.0", "0.2.1"), 1);
-  assert.equal(compareVersions("0.10.0", "0.9.9"), 1);
-  assert.equal(compareVersions("0.2.1", "0.2.1"), 0);
-  assert.equal(compareVersions("1.0.0-beta.1", "1.0.0"), -1);
-  assert.equal(compareVersions("1.0.0", "1.0.0-beta.1"), 1);
-  assert.equal(compareVersions("0.2.1", "1.0.0-beta.1"), -1);
-  // Release candidates: in order among themselves, and before their release.
-  assert.equal(compareVersions("0.4.0-rc.1", "0.3.1"), 1);
-  assert.equal(compareVersions("0.4.0-rc.2", "0.4.0-rc.10"), -1);
-  assert.equal(compareVersions("0.4.0-rc.1", "0.4.0"), -1);
-  assert.equal(compareVersions("0.4.0-rc", "0.4.0-rc.1"), -1);
-  assert.equal(compareVersions("0.4.0-1", "0.4.0-rc"), -1);
-});
 
 test("the pull request quotes the short notes and says what comes next", () => {
   const body = pullRequestBody("0.3.0", { summary: "Faster maps.", details: "- Labels." });
   assert.match(body, /^> Faster maps\.$/m);
   assert.match(body, /^- Labels\.$/m);
   assert.match(body, /npm run release:tag/);
-  assert.match(pullRequestBody("0.4.0-rc.1", { summary: "Faster maps.", details: "" }), /pre-release/);
+  assert.match(body, /asks you to publish it\.$/);
+  // A candidate reaches copies with preview updates on, once a maintainer says to publish it.
+  const candidate = pullRequestBody("0.4.0-rc.1", { summary: "Faster maps.", details: "" });
+  assert.match(candidate, /pre-release: the Download page skips it, and updates offer it only to copies with Include preview updates on\./);
+  assert.match(candidate, /asks you to publish it as a pre-release, which copies with preview updates on are offered at once/);
 });
 
 test("a release candidate's version is set from Unreleased's notes", () => {
@@ -72,7 +61,7 @@ test("a commit's body is wrapped at spaces", () => {
 
 test("publishing makes a release latest, and a candidate stays a pre-release", () => {
   assert.deepEqual(publishArgs("0.5.0"), ["release", "edit", "v0.5.0", "--draft=false", "--latest"]);
-  // GitHub never makes a pre-release latest, so no installed copy is offered a candidate.
+  // GitHub never makes a pre-release latest, so only the preview feed offers a candidate.
   assert.deepEqual(publishArgs("0.5.0-rc.1"), ["release", "edit", "v0.5.0-rc.1", "--draft=false"]);
 });
 

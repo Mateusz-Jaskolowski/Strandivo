@@ -7,7 +7,7 @@ name: Deploy browser version
 #     feature built over several pull requests never reaches anyone half done.
 #   - publishing a pre-release (a release candidate): the preview address `next`
 #     (next.strandivo-app.pages.dev), never app.strandivo.com, as installed copies are
-#     never offered one either.
+#     offered one only when they ask for preview updates.
 #   - Actions tab → "Deploy browser version" → "Run workflow" on a branch: that branch's
 #     preview address (main's is main-preview), to try it before a release.
 # Re-running a release's run deploys that release again.

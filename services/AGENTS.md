@@ -9,8 +9,16 @@ and CI checks that they exist.
 
 - **`updates.strandivo.com`** is built into every copy (`plugins.updater` in
   `src-tauri/tauri.conf.json`), so it must never change; the Worker behind it
-  (`services/updates/`) hands over the published release's latest.json, or 204 for no
-  update when there is none. The app's version, OS and processor come in the query, and
+  (`services/updates/`) hands over the published release's latest.json at `/latest.json`,
+  or 204 for no update when there is none. `/preview.json`, asked by copies with preview
+  updates on, hands over the newest published release candidate's instead when it is
+  newer: it finds candidates in GitHub's public feed of releases (`releases.atom`), which
+  never lists a draft and, unlike GitHub's API, needs no token and isn't held to the API's
+  60 requests an hour per address, which a Worker shares with others. It falls back to
+  the release whenever a candidate can't be had. It orders versions with `compareVersions` from `src/lib/changelog.ts`,
+  which it bundles, so a change there is deployed here too. Both answer a HEAD as a GET,
+  without the body or the count, with the offered version in a header for the release
+  checks. The app's version, OS and processor come in the query, and
   each check adds one to a row for its day, version, OS and processor in a D1 database
   (`services/updates/schema.sql`), as known words or "other": that count of copies in use
   is what tells how far the opt-in statistics speak for everyone. The Worker keeps nothing

@@ -27,14 +27,29 @@ and CI checks that they exist.
   window, Settings and the menu offer no updates. On Linux the AppImage replaces
   itself and a .deb copy installs the release's .deb (`linux-x86_64-deb` in latest.json,
   which the plugin looks for before `linux-x86_64`) with `pkexec`, so the system asks for a
-  password; no .rpm is built, so an .rpm copy is told to download instead. A check says nothing unless it finds something or the user asked; an offer is a
+  password; no .rpm is built, so an .rpm copy is told to download instead. **Preview
+  updates** (Settings' Include preview updates, off by default, desktop only) send every
+  check, automatic or asked, to the Worker's preview feed instead (`PREVIEW_ENDPOINT` in
+  `src-tauri/src/updates.rs`, a test holds it to the stable endpoint with another path):
+  the newest published release candidate when it is newer than the release, else the
+  release. Nothing else differs, as a candidate is signed with the same key. The shell
+  takes the channel with each check rather than keeping it, so the page's setting is the
+  only one. A preview is a version with a pre-release part (`isPrerelease`): the strip
+  labels it "(preview)" (`versionLabel`) and its notes link to its GitHub release
+  (`notesUrl`), as the website lists releases only. Changing the channel checks at once
+  while automatic checks are on; turning it off drops a preview on offer and its download
+  (`drop_preview_update`), and a result asked before then that turns out to be a preview
+  is dropped too (`onChannel`). An installed preview stays: the updater offers only newer
+  versions, so its copy waits for the next release.
+  A check says nothing unless it finds something or the user asked; an offer is a
   strip under the app bar, never a dialog. Every message there waits for an answer except
   "Strandivo was updated to …", which is news, not a question: it goes by itself once it
   has been in front of the user for 20 seconds, counted only while the window is in front
   and neither the pointer nor the keyboard is on it, as a time from the start could pass
   behind another window. So its notes are never lost with it, Help → What's New… shows
   the copy's own at any time (the browser's too, from the build's version). e2e fakes the
-  shell with `window.__strandivoUpdate`, so it never reaches the server.
+  shell with `window.__strandivoUpdate`, so it never reaches the server; its `check` is
+  told which feed was asked.
 - **Feedback** (Report a bug… and Send feedback… in the app bar, and the same two in the
   Help menu, `src/views/feedbackDialog.ts`): while Strandivo is young they are named
   buttons, not icons, so people see they can report things; a window under 1,000 px wide

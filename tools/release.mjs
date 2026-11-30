@@ -19,15 +19,14 @@
 //     it is): asks you to approve its build in the release environment, waits for it,
 //     checks the draft (every file there, each update signed with the key every installed
 //     copy trusts, GitHub's record of how each was built), asks you to publish it, then
-//     waits for "Check the release" and shows what it found. A release candidate is
-//     published without asking, as no copy is offered one. Each yes is yours, at the
+//     waits for "Check the release" and shows what it found. Each yes is yours, at the
 //     terminal, through your own gh login. Without a terminal it waits for an approval
-//     given in the browser and stops before publishing a release.
+//     given in the browser and stops before publishing.
 //   npm run release 0.4.0-rc.1
 //     A release candidate: the same steps, but Unreleased stays as it is and gives the
 //     candidate its notes, since the release proper needs them too. Its build drafts a
-//     pre-release, which updates and the website's Download page never offer, so only
-//     people who download it from the release page get it.
+//     pre-release, which the website's Download page never offers and updates offer only
+//     to copies with Include preview updates on, so publishing it asks too.
 //
 // The tag stays a person's step on purpose: only admins may create v* tags, and the build
 // it starts waits for a maintainer's approval before it may sign anything. This script
@@ -42,43 +41,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
-import { isPrerelease, releaseNotesFor, releaseUnreleased, unreleasedProblem } from "../src/lib/changelog.ts";
+import { compareVersions, isPrerelease, releaseNotesFor, releaseUnreleased, unreleasedProblem } from "../src/lib/changelog.ts";
 import { attestationProblems } from "../.github/scripts/published.mjs";
 import { changelogProblem, releaseFileProblems, updateKey, versionProblems, versions } from "../.github/scripts/release.mjs";
 import { setVersion, VERSION } from "./set-version.mjs";
-
-/**
- * -1, 0 or 1 as version a comes before, with or after b, by semver's rules: a pre-release
- * comes before its release, and its parts compare as numbers where both are (rc.2 < rc.10).
- */
-export function compareVersions(a, b) {
-  const parse = v => {
-    const dash = v.indexOf("-");
-    const core = dash < 0 ? v : v.slice(0, dash);
-    return { nums: core.split(".").map(Number), pre: dash < 0 ? null : v.slice(dash + 1).split(".") };
-  };
-  const sign = d => (d < 0 ? -1 : d > 0 ? 1 : 0);
-  const x = parse(a);
-  const y = parse(b);
-  for (let i = 0; i < 3; i++) if (x.nums[i] !== y.nums[i]) return sign(x.nums[i] - y.nums[i]);
-  if (!x.pre || !y.pre) return x.pre ? -1 : y.pre ? 1 : 0;
-  for (let i = 0; i < Math.min(x.pre.length, y.pre.length); i++) {
-    const [p, q] = [x.pre[i], y.pre[i]];
-    if (p === q) continue;
-    const [pn, qn] = [/^\d+$/.test(p), /^\d+$/.test(q)];
-    if (pn && qn) return sign(Number(p) - Number(q));
-    if (pn !== qn) return pn ? -1 : 1;
-    return p < q ? -1 : 1;
-  }
-  return sign(x.pre.length - y.pre.length);
-}
 
 /** The pull request's text: the notes as they will be released, and what comes next. */
 export function pullRequestBody(version, notes) {
   const candidate = isPrerelease(version);
   return [
     candidate
-      ? `Release candidate ${version}, to try the signed build before the release. It goes out as a pre-release: updates and the Download page skip it. Its notes are Unreleased's, which stays as it is (the first paragraph is what the app shows):`
+      ? `Release candidate ${version}, to try the signed build before the release. It goes out as a pre-release: the Download page skips it, and updates offer it only to copies with Include preview updates on. Its notes are Unreleased's, which stays as it is (the first paragraph is what the app shows):`
       : `Releases ${version}. Its notes, as CHANGELOG.md now has them (the first paragraph is what the app shows):`,
     "",
     `> ${notes.summary}`,
@@ -87,7 +60,7 @@ export function pullRequestBody(version, notes) {
     "",
     "## After merging",
     "",
-    `Run \`npm run release:tag\` on main. It tags the merge commit, which starts the release build, asks you to approve it, checks the draft and ${candidate ? "publishes it as a pre-release; then install it from its release page" : "asks you to publish it"}.`
+    `Run \`npm run release:tag\` on main. It tags the merge commit, which starts the release build, asks you to approve it, checks the draft and asks you to publish it${candidate ? " as a pre-release, which copies with preview updates on are offered at once; then install it from its release page" : ""}.`
   ].join("\n");
 }
 
@@ -98,8 +71,8 @@ export function jobProgress(jobs) {
 
 /**
  * How gh publishes the draft of `version`: a release is made latest, which is what
- * installed copies and the Download page follow; a candidate can't be, so no copy is
- * offered it.
+ * installed copies and the Download page follow; a candidate can't be, so only copies with
+ * preview updates on, which ask the preview feed, are offered it.
  */
 export function publishArgs(version) {
   const args = ["release", "edit", `v${version}`, "--draft=false"];
@@ -357,12 +330,12 @@ async function follow(version) {
   if (release.isPrerelease !== candidate) throw new Stop(`${tag} is ${candidate ? "not " : ""}marked a pre-release, unlike its version: ${release.url}`);
   if (release.isDraft) {
     checkDraft(tag, repo, release.url);
-    if (!candidate) {
-      if (!terminal) throw new Stop(`Checked and ready to publish: ${release.url}. "Check the release" runs once it is.`);
-      if (!(await confirm(`Publish ${tag}? Every installed copy will be offered it.`))) throw new Stop(`Not published. The draft is checked and waiting: ${release.url}`);
-    }
+    // A candidate asks too: copies with preview updates on are offered it.
+    if (!terminal) throw new Stop(`Checked and ready to publish: ${release.url}. "Check the release" runs once it is.`);
+    const offered = candidate ? "Installed copies with preview updates on will be offered it." : "Every installed copy will be offered it.";
+    if (!(await confirm(`Publish ${tag}? ${offered}`))) throw new Stop(`Not published. The draft is checked and waiting: ${release.url}`);
     gh(...publishArgs(version));
-    console.log(candidate ? `Published ${tag} as a pre-release, which no installed copy is offered. Install it from ${release.url}` : `Published ${tag}.`);
+    console.log(candidate ? `Published ${tag} as a pre-release, offered only to installed copies with preview updates on. Install it from ${release.url}` : `Published ${tag}.`);
   } else {
     console.log(`${tag} is already published: ${release.url}`);
   }

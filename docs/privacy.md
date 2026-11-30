@@ -44,8 +44,9 @@ a file.
 ## Checking for updates
 
 Once a day, while "Check for updates automatically" is on, and whenever you choose Check
-for Updates…, the app asks `updates.strandivo.com` whether there is a newer version. The
-request carries:
+for Updates…, the app asks `updates.strandivo.com` whether there is a newer version. While
+automatic checks are on, it also asks when you turn "Include preview updates" (below) on
+or off. The request carries:
 
 - the app's version, such as 0.2.1;
 - the operating system, such as macOS or Windows;
@@ -58,6 +59,12 @@ anything that identifies your copy of the app. It runs on Cloudflare.
 
 You can turn automatic checks off in the welcome window or in Settings → Updates and
 privacy. Check for Updates… still works when you ask.
+
+"Include preview updates", in the same place, is off unless you turn it on. While it is
+on, the app asks the service's preview feed instead, at the same address. The request
+carries the same three things and is counted the same way, without noting which feed it
+asked. The service replies with a release candidate's details when one is newer than the
+latest release, which it looks up in GitHub's public list of releases.
 
 ## Installing an update
 

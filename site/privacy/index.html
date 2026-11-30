@@ -65,7 +65,7 @@
     <p>The page is served by Cloudflare, which sees each visit as any website's host does: that the page was loaded, from which address and browser. It never sees a file.</p>
     <p>You can check all this. The page's Content Security Policy, a rule your browser enforces whatever the page's code tries, lets it connect to its own site, UniProt (<code>rest.uniprot.org</code>), the feedback service (<code>feedback.strandivo.com</code>) and Aptabase (<code>eu.aptabase.com</code>), and nothing else. The policy is in the page's headers for anyone to read, and your browser's developer tools list every request the page makes: none carries a file.</p>
     <h2 id="checking-for-updates">Checking for updates</h2>
-    <p>Once a day, while &quot;Check for updates automatically&quot; is on, and whenever you choose Check for Updates…, the app asks <code>updates.strandivo.com</code> whether there is a newer version. The request carries:</p>
+    <p>Once a day, while &quot;Check for updates automatically&quot; is on, and whenever you choose Check for Updates…, the app asks <code>updates.strandivo.com</code> whether there is a newer version. While automatic checks are on, it also asks when you turn &quot;Include preview updates&quot; (below) on or off. The request carries:</p>
     <ul>
       <li>the app's version, such as 0.2.1;</li>
       <li>the operating system, such as macOS or Windows;</li>
@@ -73,6 +73,7 @@
     </ul>
     <p>Like any internet connection, the request comes from your IP address. The service replies with the latest version's details and only increments a daily counter for that version, operating system and processor. It keeps no logs and never records your IP address or anything that identifies your copy of the app. It runs on Cloudflare.</p>
     <p>You can turn automatic checks off in the welcome window or in Settings → Updates and privacy. Check for Updates… still works when you ask.</p>
+    <p>&quot;Include preview updates&quot;, in the same place, is off unless you turn it on. While it is on, the app asks the service's preview feed instead, at the same address. The request carries the same three things and is counted the same way, without noting which feed it asked. The service replies with a release candidate's details when one is newer than the latest release, which it looks up in GitHub's public list of releases.</p>
     <h2 id="installing-an-update">Installing an update</h2>
     <p>When you choose to install an update, the app downloads it from GitHub, where Strandivo's releases are published. GitHub sees that download as it sees any other, under <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>.</p>
     <h2 id="looking-up-a-protein-in-uniprot">Looking up a protein in UniProt</h2>

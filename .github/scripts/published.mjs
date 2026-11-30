@@ -13,7 +13,8 @@
 //   - GitHub's record of how each file was built (`gh attestation verify`) names build.yml
 //     at this tag, as the Download page tells people to check;
 //   - a release is what updates.strandivo.com offers installed copies, the Download page's
-//     links lead to it and What's new lists it; a release candidate is offered to no one;
+//     links lead to it and What's new lists it; a release candidate is offered only to
+//     copies with preview updates on (its preview feed), which are offered a release too;
 //   - the browser version's deployment for it (web.yml) has finished.
 // It uses gh, signed in (GH_TOKEN in a workflow), and changes nothing.
 
@@ -22,11 +23,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { isPrerelease } from "../../src/lib/changelog.ts";
+import { compareVersions, isPrerelease, VERSION_PATTERN } from "../../src/lib/changelog.ts";
+import { VERSION_HEADER } from "../../services/updates/src/index.mjs";
 import { SITE } from "../../tools/build-site.mjs";
 import { DOWNLOADS, RELEASE_FILES, releaseFileProblems, updateKey } from "./release.mjs";
 
 const gh = args => spawnSync("gh", args, { encoding: "utf8" });
+/** Whether `v` names a release, not a release candidate: what /latest.json may offer. */
+const isRelease = v => !!v && VERSION_PATTERN.test(v) && !isPrerelease(v);
 const lastLine = text => (text ?? "").trim().split("\n").pop() ?? "";
 
 /** The address installed copies ask for updates, from the updater's endpoint, without the query. */
@@ -35,11 +39,17 @@ export function updatesUrl(conf) {
   return `${url.origin}${url.pathname}`;
 }
 
+/** The preview feed beside it, which copies with preview updates on ask (src-tauri/src/updates.rs). */
+export const previewUrl = updates => updates.replace(/\/latest\.json$/, "/preview.json");
+
 /**
  * What people and installed copies don't meet yet of release `tag`, whose latest.json is
  * `latest`; empty once they do. The updates server only hands over GitHub's latest
  * release's latest.json, so that is compared at GitHub, and the server is asked with
- * HEAD, which it answers without counting an update check.
+ * HEAD, which it answers without counting an update check, naming the version it offers in
+ * a header. For a candidate it must name a release, whichever candidate is out. Its preview
+ * feed must offer this version or a newer one: a candidate is offered there, and a release
+ * wins over the candidates before it.
  */
 export async function liveProblems({ tag, repo, latest, updates, fetch = globalThis.fetch }) {
   const version = tag.replace(/^v/, "");
@@ -61,7 +71,17 @@ export async function liveProblems({ tag, repo, latest, updates, fetch = globalT
   else if (!candidate && !isDeepStrictEqual(offered, latest)) problems.push(`The latest.json installed copies get isn't the one ${tag} published.`);
 
   const server = await ask(updates, { method: "HEAD" });
+  const serves = server.headers.get(VERSION_HEADER);
   if (server.status !== 200) problems.push(`${updates} answers ${server.status}, not 200.`);
+  else if (candidate && !isRelease(serves)) problems.push(`${updates} offers ${serves ?? "no version"}, ${isPrerelease(serves ?? "") ? "a release candidate" : "not a release"}.`);
+  else if (!candidate && serves !== version) problems.push(`${updates} offers ${serves ?? "no version"}, not ${version}.`);
+
+  const preview = previewUrl(updates);
+  const early = await ask(preview, { method: "HEAD" });
+  const previews = early.headers.get(VERSION_HEADER);
+  if (early.status !== 200 || !previews || compareVersions(previews, version) < 0) {
+    problems.push(`${preview} offers ${early.status === 200 ? previews ?? "no version" : `nothing (${early.status})`}, not ${version} or newer.`);
+  }
 
   if (!candidate) {
     for (const d of DOWNLOADS) {
@@ -130,7 +150,7 @@ export async function checkPublished({ dir, tag, repo, root, wait = 25 * 60_000,
       else {
         done.live = true;
         log(isPrerelease(version)
-          ? "✓ Installed copies aren't offered this release candidate."
+          ? "✓ Only installed copies with preview updates on are offered this release candidate."
           : `✓ Installed copies are offered ${version}, the Download page leads to it and What's new lists it.`);
       }
     }

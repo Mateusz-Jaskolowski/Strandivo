@@ -12,6 +12,7 @@ import { recordError } from "./feedback.ts";
 import { randomDigits, usageSession, validUsageKey, WEB_USAGE_ENDPOINT, webUsageBody, type UsageEvent } from "./lib/usage.ts";
 import { browserInfo } from "./lib/browser.ts";
 import { basename, OPEN_EXTENSIONS } from "./lib/files.ts";
+import { isSettingsTab, type SettingsTab } from "./lib/settingsTabs.ts";
 import { statusFailure, UniprotLookupError } from "./lib/uniprot.ts";
 import {
   allowFolder as allowFolderKey,
@@ -579,23 +580,44 @@ export async function copyImage(png: Uint8Array): Promise<void> {
 
 export type PageWindow = "settings" | "library" | "enzymes";
 export type EnzymeLibrarySection = "lab" | "personal";
-let showInPage: ((w: PageWindow, section?: EnzymeLibrarySection) => void) | null = null;
+/** Where a window opens: a tab of Settings, or a section of the Enzyme Library. */
+export type PageSection = SettingsTab | EnzymeLibrarySection;
+let showInPage: ((w: PageWindow, section?: PageSection) => void) | null = null;
 
 /**
  * In a browser, pages can't reliably open windows (blocked, or loaded over the app), so the
  * main window shows Settings and the library windows itself.
  */
-export function showWindowsInPage(show: (w: PageWindow, section?: EnzymeLibrarySection) => void) {
+export function showWindowsInPage(show: (w: PageWindow, section?: PageSection) => void) {
   showInPage = show;
 }
 
-export async function openSettings(): Promise<void> {
+/** Settings, at `tab` if given; otherwise at the tab last shown. */
+export async function openSettings(tab?: SettingsTab): Promise<void> {
   if (!isDesktop) {
-    if (showInPage) showInPage("settings");
-    else window.open(`${location.pathname}?settings`, "_blank");
+    if (showInPage) showInPage("settings", tab);
+    else window.open(`${location.pathname}?settings${tab ? `&tab=${tab}` : ""}`, "_blank");
     return;
   }
-  return invoke<void>("open_settings");
+  return invoke<void>("open_settings", { tab: tab ?? null });
+}
+
+/** Listen before taking the pending request, so a tab asked for while Settings starts isn't lost. */
+export async function onSettingsTab(fn: (tab: SettingsTab) => void): Promise<() => void> {
+  if (!isDesktop) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  const read = async () => {
+    const tab = await invoke<string | null>("settings_tab");
+    if (isSettingsTab(tab)) fn(tab);
+  };
+  const off = await listen("settings-tab", () => void read());
+  try {
+    await read();
+    return off;
+  } catch (e) {
+    off();
+    throw e;
+  }
 }
 
 /** The lab's primer library, in its own window. */

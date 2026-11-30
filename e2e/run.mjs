@@ -3141,6 +3141,9 @@ async function main() {
       await s.switchTo(settingsHandle);
       check("Settings window opens", await s.waitFor("document.querySelector('.ps-settings')", 10000));
       await s.shot("09-settings");
+      // Settings is in tabs; the Tm method is under Primers.
+      await s.click("//button[@role='tab' and normalize-space()='Primers']", "xpath");
+      check("Settings shows one tab at a time", await s.waitFor("document.querySelector('[role=tab][aria-selected=true]')?.textContent === 'Primers' && !document.querySelector(\"select[aria-label='Tm method']\").closest('[role=tabpanel]').hidden && document.querySelectorAll('[role=tabpanel]:not([hidden])').length === 1", 3000));
       // The NEB method shows its polymerases, each bringing its primer concentration.
       const pickTm = (label, value) => s.exec(`const m = document.querySelector("select[aria-label='${label}']"); m.value = '${value}'; m.dispatchEvent(new Event('change'));`);
       const nebRow = "const p = document.querySelector(\"select[aria-label='NEB polymerase']\"); return [p.closest('.ps-set-row').hidden, document.querySelector(\"input[aria-label='Each primer, for the NEB polymerase']\").value];";

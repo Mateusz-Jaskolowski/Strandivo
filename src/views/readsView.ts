@@ -33,6 +33,7 @@ import { cloneItem, extendPick, listItems, NO_PICKS, pickedReads, prunePicks, to
 
 export interface ReadsActions {
   addReads(): void;
+  /** Settings at its Sequencing tab, where read quality is set. */
   openSettings(): void;
   recordInInfo(): void;
   copy(text: string, what: string): void;

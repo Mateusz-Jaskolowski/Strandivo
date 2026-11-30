@@ -13,7 +13,9 @@ and CI checks that they exist.
   most of an hour. Both use `.github/actions/build-app/action.yml`. A tag's builds are
   signed and make the update files; a manual run's are not
   (`src-tauri/tauri.unsigned.conf.json`, which `npm run app:build` uses too, since a build
-  with update files stops when there is no key).
+  with update files stops when there is no key). Keep `@tauri-apps/api` in `package.json`
+  on the same minor version as the `tauri` crate in `src-tauri/Cargo.lock`. The Tauri CLI
+  refuses to build when they differ.
 - **Releases and the update key**: the key that signs updates is a secret of the `release`
   environment only (`v*` tags may use it, a maintainer approves each run, and the "Protect
   release tags" ruleset lets only admins create, move or delete `v*` tags). Never give it

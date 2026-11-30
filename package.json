@@ -28,7 +28,7 @@
     "release:follow": "node --experimental-strip-types tools/release.mjs follow"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.1.0",
+    "@tauri-apps/api": "~2.12.5",
     "@tauri-apps/plugin-dialog": "^2.0.0",
     "@teselagen/bio-parsers": "^0.4.0",
     "@teselagen/sequence-utils": "^0.3.0",

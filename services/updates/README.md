@@ -54,8 +54,8 @@ npx wrangler@4 d1 execute strandivo-update-checks --remote --command "SELECT day
 ```
 
 A copy checks at most once a day on its own, so a day's checks are about the copies in use
-that day; Check for Updates… adds one each time, and a copy with checks turned off is
-missed.
+that day. Check for Updates… adds one each time, and so does turning Include preview
+updates on or off while automatic checks are on. A copy with checks turned off is missed.
 
 ## Tests
 

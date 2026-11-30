@@ -44,8 +44,9 @@ a file.
 ## Checking for updates
 
 Once a day, while "Check for updates automatically" is on, and whenever you choose Check
-for Updates…, the app asks `updates.strandivo.com` whether there is a newer version. The
-request carries:
+for Updates…, the app asks `updates.strandivo.com` whether there is a newer version. While
+automatic checks are on, it also asks when you turn "Include preview updates" (below) on
+or off. The request carries:
 
 - the app's version, such as 0.2.1;
 - the operating system, such as macOS or Windows;

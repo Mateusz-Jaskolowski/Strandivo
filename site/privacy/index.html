@@ -65,7 +65,7 @@
     <p>The page is served by Cloudflare, which sees each visit as any website's host does: that the page was loaded, from which address and browser. It never sees a file.</p>
     <p>You can check all this. The page's Content Security Policy, a rule your browser enforces whatever the page's code tries, lets it connect to its own site, UniProt (<code>rest.uniprot.org</code>), the feedback service (<code>feedback.strandivo.com</code>) and Aptabase (<code>eu.aptabase.com</code>), and nothing else. The policy is in the page's headers for anyone to read, and your browser's developer tools list every request the page makes: none carries a file.</p>
     <h2 id="checking-for-updates">Checking for updates</h2>
-    <p>Once a day, while &quot;Check for updates automatically&quot; is on, and whenever you choose Check for Updates…, the app asks <code>updates.strandivo.com</code> whether there is a newer version. The request carries:</p>
+    <p>Once a day, while &quot;Check for updates automatically&quot; is on, and whenever you choose Check for Updates…, the app asks <code>updates.strandivo.com</code> whether there is a newer version. While automatic checks are on, it also asks when you turn &quot;Include preview updates&quot; (below) on or off. The request carries:</p>
     <ul>
       <li>the app's version, such as 0.2.1;</li>
       <li>the operating system, such as macOS or Windows;</li>

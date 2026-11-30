@@ -57,7 +57,7 @@ test("a commit's body is wrapped at spaces", () => {
 
 test("publishing makes a release latest, and a candidate stays a pre-release", () => {
   assert.deepEqual(publishArgs("0.5.0"), ["release", "edit", "v0.5.0", "--draft=false", "--latest"]);
-  // GitHub never makes a pre-release latest, so no installed copy is offered a candidate.
+  // GitHub never makes a pre-release latest, so only the preview feed offers a candidate.
   assert.deepEqual(publishArgs("0.5.0-rc.1"), ["release", "edit", "v0.5.0-rc.1", "--draft=false"]);
 });
 

@@ -19,15 +19,14 @@
 //     it is): asks you to approve its build in the release environment, waits for it,
 //     checks the draft (every file there, each update signed with the key every installed
 //     copy trusts, GitHub's record of how each was built), asks you to publish it, then
-//     waits for "Check the release" and shows what it found. A release candidate is
-//     published without asking, as no copy is offered one. Each yes is yours, at the
+//     waits for "Check the release" and shows what it found. Each yes is yours, at the
 //     terminal, through your own gh login. Without a terminal it waits for an approval
-//     given in the browser and stops before publishing a release.
+//     given in the browser and stops before publishing.
 //   npm run release 0.4.0-rc.1
 //     A release candidate: the same steps, but Unreleased stays as it is and gives the
 //     candidate its notes, since the release proper needs them too. Its build drafts a
-//     pre-release, which updates and the website's Download page never offer, so only
-//     people who download it from the release page get it.
+//     pre-release, which the website's Download page never offers and updates offer only
+//     to copies with Include preview updates on, so publishing it asks too.
 //
 // The tag stays a person's step on purpose: only admins may create v* tags, and the build
 // it starts waits for a maintainer's approval before it may sign anything. This script
@@ -72,8 +71,8 @@ export function jobProgress(jobs) {
 
 /**
  * How gh publishes the draft of `version`: a release is made latest, which is what
- * installed copies and the Download page follow; a candidate can't be, so no copy is
- * offered it.
+ * installed copies and the Download page follow; a candidate can't be, so only copies with
+ * preview updates on, which ask the preview feed, are offered it.
  */
 export function publishArgs(version) {
   const args = ["release", "edit", `v${version}`, "--draft=false"];
@@ -331,12 +330,12 @@ async function follow(version) {
   if (release.isPrerelease !== candidate) throw new Stop(`${tag} is ${candidate ? "not " : ""}marked a pre-release, unlike its version: ${release.url}`);
   if (release.isDraft) {
     checkDraft(tag, repo, release.url);
-    if (!candidate) {
-      if (!terminal) throw new Stop(`Checked and ready to publish: ${release.url}. "Check the release" runs once it is.`);
-      if (!(await confirm(`Publish ${tag}? Every installed copy will be offered it.`))) throw new Stop(`Not published. The draft is checked and waiting: ${release.url}`);
-    }
+    // A candidate asks too: copies with preview updates on are offered it.
+    if (!terminal) throw new Stop(`Checked and ready to publish: ${release.url}. "Check the release" runs once it is.`);
+    const offered = candidate ? "Installed copies with preview updates on will be offered it." : "Every installed copy will be offered it.";
+    if (!(await confirm(`Publish ${tag}? ${offered}`))) throw new Stop(`Not published. The draft is checked and waiting: ${release.url}`);
     gh(...publishArgs(version));
-    console.log(candidate ? `Published ${tag} as a pre-release, which no installed copy is offered. Install it from ${release.url}` : `Published ${tag}.`);
+    console.log(candidate ? `Published ${tag} as a pre-release, offered only to installed copies with preview updates on. Install it from ${release.url}` : `Published ${tag}.`);
   } else {
     console.log(`${tag} is already published: ${release.url}`);
   }

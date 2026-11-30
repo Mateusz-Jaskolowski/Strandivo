@@ -59,11 +59,14 @@ and CI checks that they exist.
   A minor release is first tried as a **release candidate** (`npm run release 0.4.0-rc.1`):
   the same steps, but Unreleased stays as it is and gives the candidate its notes
   (`releaseNotesFor` in `src/lib/changelog.ts`), and its build drafts a pre-release. GitHub
-  never makes a pre-release "latest", which is what the updates Worker and the Download page
-  follow, so only people who download it get it; the website shows sections only, so it
-  never lists one. For the same reason `npm run release:follow` publishes a checked
-  candidate without asking. 0.3.0 is why: its crash happened only in a signed build, the one
-  thing nothing ran before users had it. Use the candidate for a day with statistics on.
+  never makes a pre-release "latest", which is what the updates Worker's stable feed and the
+  Download page follow, so a candidate reaches only people who download it and copies with
+  Include preview updates on, which ask the Worker's preview feed; the website shows
+  sections only, so it never lists one. Since those copies get it as soon as it is
+  published, `npm run release:follow` asks before publishing a candidate as it does a
+  release, so an agent can follow one but never publish it. 0.3.0 is why candidates
+  exist: its crash happened only in a signed build, the one thing nothing ran before users
+  had it. Use the candidate for a day with statistics on.
   Whoever prepares a candidate also writes a list of things to try by hand and opens an
   issue "Try <version>" with it as a task list, labelled `release-candidate` and linking
   the release pull request. The list covers only what CI can't check, for what changed

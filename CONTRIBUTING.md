@@ -40,7 +40,10 @@ it to `e2e/run.mjs`. If you only change docs, Markdown files or the website (`si
 
 - Use [Conventional Commits](https://www.conventionalcommits.org): `feat(scope): summary`,
   with a short body saying what changed and why. Make one logical change per commit.
-- Commit under your own name. Signed commits are welcome but not required.
+- Use your own Git identity when you commit. When an agent commits on your behalf, it
+  uses the repository’s configured Git identity for both author and committer. AI
+  attribution in commit metadata or trailers requires your explicit request. Signing
+  commits is optional.
 - Don't rewrite commits that are already pushed to a shared branch.
 - If your change is something users would notice, add a bullet for it under
   `## Unreleased` in `CHANGELOG.md`: one or two plain sentences saying what they can do

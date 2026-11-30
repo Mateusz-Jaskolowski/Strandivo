@@ -364,7 +364,9 @@ when it reads files there; the ones in `docs/agents/` are read when the task nee
   screens follow the ones there are: their spacing, `sv-*` components and the design tokens
   in `src/styles.css`.
 - **Commits**: Conventional Commits (`feat(scope): summary` and a short body saying what
-  and why), one logical change each, under your own name. Never rewrite pushed commits.
+  and why), one logical change each. Use the repository’s configured Git identity for
+  both author and committer. Add AI attribution to commit metadata or trailers, such as
+  `Co-authored-by`, only when the user explicitly asks. Never rewrite pushed commits.
 - **What's new**: a pull request that changes something users notice adds a bullet under
   `## Unreleased` in `CHANGELOG.md`, in the same plain words as the bullets of past
   releases: what they can do now, not how the code does it. Fixes users would notice count;

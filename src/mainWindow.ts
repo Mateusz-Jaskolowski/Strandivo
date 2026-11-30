@@ -30,7 +30,7 @@ import {
   showOpenDialog,
   showWindowsInPage,
   trapWebCore,
-  type EnzymeLibrarySection,
+  type PageSection,
   type PageWindow
 } from "./platform.ts";
 import { shownPath } from "./webFiles.ts";
@@ -48,6 +48,7 @@ import { flushUsage, startUsage, track } from "./usage.ts";
 import { fileFormat } from "./lib/usage.ts";
 import { openWelcome } from "./welcome.ts";
 import { needsWelcome } from "./lib/welcome.ts";
+import { isSettingsTab } from "./lib/settingsTabs.ts";
 import type { CrashReport, FeedbackKind } from "./lib/feedback.ts";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -150,7 +151,7 @@ export function mountMain(root: HTMLElement, initial: (string | null)[]) {
     appButtons[panel.kind].classList.remove("sv-on");
     panel = null;
   }
-  async function showPanel(kind: PageWindow, section?: EnzymeLibrarySection) {
+  async function showPanel(kind: PageWindow, section?: PageSection) {
     const same = panel?.kind === kind;
     closePanel();
     if (same && !section) return;
@@ -166,10 +167,10 @@ export function mountMain(root: HTMLElement, initial: (string | null)[]) {
     content.appendChild(el);
     if (kind === "settings") {
       const { mountSettings } = await import("./settingsWindow.ts");
-      if (panel?.el === el) mountSettings(body, true);
+      if (panel?.el === el) mountSettings(body, true, isSettingsTab(section) ? section : undefined);
     } else if (kind === "enzymes") {
       const { mountEnzymeLibrary } = await import("./enzymeLibraryWindow.ts");
-      if (panel?.el === el) panel.dispose = mountEnzymeLibrary(body, true, section);
+      if (panel?.el === el) panel.dispose = mountEnzymeLibrary(body, true, section === "lab" || section === "personal" ? section : undefined);
     } else {
       const { mountLibrary } = await import("./libraryWindow.ts");
       if (panel?.el === el) mountLibrary(body, true);

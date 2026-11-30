@@ -173,7 +173,11 @@ when it reads files there; the ones in `docs/agents/` are read when the task nee
   Something not tied to one file gets its own window, like
   Settings and the libraries (in a browser, which can't open windows reliably, the main
   window shows them over its tabs: `showWindowsInPage`), or lives on Home; the inspector shows only what is
-  selected. This keeps windows from getting crowded. On the map, what is drawn is chosen
+  selected. This keeps windows from getting crowded. Settings has a tab per kind of setting
+  (`src/lib/settingsTabs.ts`), opening at the one last shown: a new setting goes in the tab
+  of its kind, and a link to a setting from elsewhere opens Settings at its tab
+  (`openSettings(tab)`, which reaches a Settings window already open or still starting as
+  the Enzyme Library's sections do). On the map, what is drawn is chosen
   from the chips and the menus beside them (Cut sites, Regions), and Export image at the
   end of that row copies or saves it; the floating bar only moves the drawing (rotate,
   zoom, label size).
@@ -364,7 +368,9 @@ when it reads files there; the ones in `docs/agents/` are read when the task nee
   screens follow the ones there are: their spacing, `sv-*` components and the design tokens
   in `src/styles.css`.
 - **Commits**: Conventional Commits (`feat(scope): summary` and a short body saying what
-  and why), one logical change each, under your own name. Never rewrite pushed commits.
+  and why), one logical change each. Use the repository’s configured Git identity for
+  both author and committer. Add AI attribution to commit metadata or trailers, such as
+  `Co-authored-by`, only when the user explicitly asks. Never rewrite pushed commits.
 - **What's new**: a pull request that changes something users notice adds a bullet under
   `## Unreleased` in `CHANGELOG.md`, in the same plain words as the bullets of past
   releases: what they can do now, not how the code does it. Fixes users would notice count;

@@ -28,6 +28,10 @@ const SETTINGS_LABEL: &str = "settings";
 const LIBRARY_LABEL: &str = "library";
 const ENZYMES_LABEL: &str = "enzymes";
 
+/// The Settings window's tabs (`SETTINGS_TABS` in src/lib/settingsTabs.ts, whose test holds
+/// this list to it), so only a tab it has is passed on.
+const SETTINGS_TABS: &[&str] = &["general", "maps", "primers", "sequencing", "plasmid", "updates"];
+
 /// Extensions offered in the Open dialog.
 const OPEN_EXTENSIONS: &[&str] = &[
     "dna", "gb", "gbk", "gbff", "genbank", "ape", "fa", "fasta", "fas", "fna", "ffn", "faa", "json", "xml", "rdf",
@@ -48,6 +52,8 @@ struct AppState {
     /// The main window's page asked for its files, so it now hears "open-files" events.
     main_ready: bool,
     enzyme_section: Option<String>,
+    /// The tab Settings was asked to open at, until its window takes it.
+    settings_tab: Option<String>,
     quitting: bool,
     /// The last menu command a key ran, and whether the page or the menu ran it
     /// (`shortcut_ran_twice`).
@@ -596,10 +602,27 @@ async fn show_open_dialog(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Opens Settings, at `tab` if given (as the Info tab's amber link does), like the
+/// Enzyme Library's sections: the tab waits here until the window, perhaps still starting,
+/// takes it, and a window already open is told to.
 #[tauri::command]
-async fn open_settings(app: AppHandle) -> Result<(), String> {
+async fn open_settings(app: AppHandle, tab: Option<String>) -> Result<(), String> {
+    if let Some(ref tab) = tab {
+        if !SETTINGS_TABS.contains(&tab.as_str()) {
+            return Err("Unknown Settings tab".to_string());
+        }
+        app.state::<Shared>().lock().unwrap().settings_tab = Some(tab.clone());
+    }
     show_settings_window(&app);
+    if tab.is_some() {
+        let _ = app.emit_to(SETTINGS_LABEL, "settings-tab", ());
+    }
     Ok(())
+}
+
+#[tauri::command]
+fn settings_tab(state: tauri::State<'_, Shared>) -> Option<String> {
+    state.lock().unwrap().settings_tab.take()
 }
 
 #[tauri::command]
@@ -775,6 +798,7 @@ pub fn run() {
             new_document,
             show_open_dialog,
             open_settings,
+            settings_tab,
             menu_shortcut,
             open_library,
             open_enzyme_library,

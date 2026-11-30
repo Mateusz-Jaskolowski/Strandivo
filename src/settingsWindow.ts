@@ -499,16 +499,24 @@ export function mountSettings(root: HTMLElement, embedded = false, tab?: Setting
     )
   );
   show(current);
-  // Another window asked for a tab (the Info tab's amber link): show it. A reset mounts
-  // Settings again, which listens anew, so this one stops once its tabs are gone.
+  // Another window asked for a tab (the Info tab's amber link): the mount showing now
+  // shows it. The window listens once, as a reset mounts Settings again.
   if (!embedded) {
-    let off: (() => void) | undefined;
-    void onSettingsTab(next => {
-      if (!tablist.isConnected) return off?.();
-      show(next);
-    }).then(stop => (off = stop));
+    showAskedTab = show;
+    if (!listening) {
+      listening = true;
+      onSettingsTab(next => showAskedTab?.(next)).catch(() => (listening = false));
+    }
   }
 }
+
+/**
+ * How the Settings window's current mount shows a tab another window asks for. One listener
+ * serves every mount: with one per mount, a reset's old listener could take the request,
+ * which the shell hands out once, and drop it.
+ */
+let showAskedTab: ((tab: SettingsTab) => void) | undefined;
+let listening = false;
 
 /** The tab a browser's Settings window was opened at (`?settings&tab=…`), if any. */
 function tabFromAddress(): SettingsTab | null {

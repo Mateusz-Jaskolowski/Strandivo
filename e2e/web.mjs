@@ -487,6 +487,14 @@ async function main(outDir) {
     check("After it, the core aligns the plate again (A06's amber stop as W163Q)", /W163Q/.test(amber[4] ?? ""), JSON.stringify(amber));
     check("No alignment failed along the way", !(await s.exec("return Array.from(document.querySelectorAll('.ps-toast')).some(t => /failed/i.test(t.textContent))")));
     await s.shot("03-after-panic");
+    // The quality setting's Change link opens Settings at its tab, over the file.
+    await s.click("//*[contains(@class,'sv-reads-list-foot')]//button[normalize-space()='Change']");
+    const linkedTab = (await s.waitFor("document.querySelector('.sv-panel-settings .ps-settings')", 5000))
+      ? await s.exec("const t = document.querySelector('.sv-panel-settings [role=tab][aria-selected=true]'); return t ? [t.textContent, !!document.getElementById(t.getAttribute('aria-controls'))?.textContent.includes('Minimum quality')] : null")
+      : null;
+    check("The Reads tab's Change link opens Settings at Sequencing", JSON.stringify(linkedTab) === JSON.stringify(["Sequencing", true]), JSON.stringify(linkedTab));
+    await s.exec("window.__strandivo.menu('settings')");
+    await s.waitFor("!document.querySelector('.sv-panel')", 3000);
 
     // --- what Home and Settings say in a browser ---
     await s.exec("window.__strandivo.showHome()");

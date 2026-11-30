@@ -50,6 +50,7 @@ export interface InfoCallbacks {
   changed: () => void;
   sequencing: () => SequencingSummary | null;
   /** Opens Settings (where amber suppression is chosen). */
+  /** Settings at its Maps and sequences tab, where the amber setting is. */
   openSettings: () => void;
 }
 

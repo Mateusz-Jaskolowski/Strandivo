@@ -3132,15 +3132,22 @@ async function main() {
     await s.shot("08-info");
 
     // --- settings window ---
+    // Opened at a tab, as the Reads tab's Change link does: the window takes the request as it starts.
     const handles0 = await s.handles();
-    await s.execAsync("const done = arguments[arguments.length - 1]; window.__TAURI_INTERNALS__.invoke('open_settings').then(() => done(true), e => done(String(e)));");
+    const openSettingsAt = tab => s.execAsync("const done = arguments[arguments.length - 1]; window.__TAURI_INTERNALS__.invoke('open_settings', { tab: arguments[0] }).then(() => done(true), e => done(String(e)));", tab);
+    await openSettingsAt("sequencing");
     await sleep(2000);
     const handles1 = await s.handles();
     const settingsHandle = handles1.find(h => !handles0.includes(h));
+    const tabShown = label => `document.querySelector('[role=tab][aria-selected=true]')?.textContent === '${label}'`;
     if (settingsHandle) {
       await s.switchTo(settingsHandle);
       check("Settings window opens", await s.waitFor("document.querySelector('.ps-settings')", 10000));
+      check("It opens at the tab another window asked for", await s.waitFor(tabShown("Sequencing"), 5000), await s.exec("return document.querySelector('[role=tab][aria-selected=true]')?.textContent ?? null"));
       await s.shot("09-settings");
+      // Settings is in tabs; the Tm method is under Primers.
+      await s.click("//button[@role='tab' and normalize-space()='Primers']", "xpath");
+      check("Settings shows one tab at a time", await s.waitFor("document.querySelector('[role=tab][aria-selected=true]')?.textContent === 'Primers' && !document.querySelector(\"select[aria-label='Tm method']\").closest('[role=tabpanel]').hidden && document.querySelectorAll('[role=tabpanel]:not([hidden])').length === 1", 3000));
       // The NEB method shows its polymerases, each bringing its primer concentration.
       const pickTm = (label, value) => s.exec(`const m = document.querySelector("select[aria-label='${label}']"); m.value = '${value}'; m.dispatchEvent(new Event('change'));`);
       const nebRow = "const p = document.querySelector(\"select[aria-label='NEB polymerase']\"); return [p.closest('.ps-set-row').hidden, document.querySelector(\"input[aria-label='Each primer, for the NEB polymerase']\").value];";
@@ -3157,6 +3164,28 @@ async function main() {
       const wallace = await s.exec(`${doc} const b = s.data.sequence.slice(100, 120).toUpperCase(); const gc = b.replace(/[AT]/g, '').length;
         return [document.querySelector('.sv-status-left').textContent.match(/Tm ([\\d.]+)/)?.[1], (4 * gc + 2 * (20 - gc)).toFixed(1)];`);
       check("Choosing the Wallace rule in Settings changes Tm in open windows", wallace[0] === wallace[1], wallace.join(" and "));
+      // Reset all settings draws Settings anew. Links from another window still reach their
+      // tab, the first one and the next: the shell hands each request out once, which a
+      // listener left behind by the reset could take and drop.
+      const kept = await s.exec("return localStorage.getItem('strandivo.settings')");
+      await s.switchTo(settingsHandle);
+      await s.click("//footer//button[normalize-space()='Reset all settings']", "xpath");
+      const resetKeepsTab = await s.waitFor(`${tabShown("Primers")} && document.querySelector("select[aria-label='Tm method']").value === 'santalucia'`, 3000);
+      const linked = [];
+      for (const [tab, label] of [["maps", "Maps and sequences"], ["plasmid", "Plasmid info"]]) {
+        await s.switchTo(handles0[0]);
+        await openSettingsAt(tab);
+        await s.switchTo(settingsHandle);
+        linked.push((await s.waitFor(tabShown(label), 3000)) ? label : await s.exec("return document.querySelector('[role=tab][aria-selected=true]')?.textContent ?? null"));
+      }
+      check(
+        "After Reset all settings, Settings stays at its tab and links from another window open theirs",
+        resetKeepsTab && linked.join() === "Maps and sequences,Plasmid info",
+        JSON.stringify({ resetKeepsTab, linked })
+      );
+      await s.switchTo(handles0[0]);
+      // The settings from before the reset, as the checks below expect them.
+      await s.exec("return window.__strandivo.saveSettings(JSON.parse(arguments[0]))", kept);
     } else {
       check("Settings window opens (not visible to WebDriver; skipped)", true, `${handles1.length} window handle(s)`);
     }

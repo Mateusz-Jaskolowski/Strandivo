@@ -16,6 +16,11 @@ with Unreleased's notes and leaves them where they are.
 
 ## Unreleased
 
+- **Settings in tabs.** Settings is split into General, Maps and sequences, Primers,
+  Sequencing, Plasmid info, and Updates and privacy, so each kind of setting is one click
+  away instead of down a long page. It opens at the tab you used last, and the links to a
+  setting from the Info and Reads tabs open the tab that has it.
+
 ## 0.6.0
 
 Primers have a new inspector and one dialog for adding or editing them. The PCR product

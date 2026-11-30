@@ -357,7 +357,7 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
 
   const readsView = new ReadsView(ctx, reads, {
     addReads: () => void addReads(),
-    openSettings: () => void openSettings(),
+    openSettings: () => void openSettings("sequencing"),
     recordInInfo: () => {
       setTab("info");
       infoPanel.fillFromSequencing();
@@ -503,7 +503,7 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
       const methylation = documentMethylation(infoPanel.value(HOST_FIELD), store.data.methylation);
       if (methylationKey(methylation) !== methylationKey(opts.get().methylation)) opts.set({ methylation });
     },
-    openSettings: () => void openSettings(),
+    openSettings: () => void openSettings("maps"),
     sequencing: () => reads.summary(),
     methylation: value => documentMethylation(value, store.data.methylation),
     setCircular,

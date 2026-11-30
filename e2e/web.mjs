@@ -487,6 +487,14 @@ async function main(outDir) {
     check("After it, the core aligns the plate again (A06's amber stop as W163Q)", /W163Q/.test(amber[4] ?? ""), JSON.stringify(amber));
     check("No alignment failed along the way", !(await s.exec("return Array.from(document.querySelectorAll('.ps-toast')).some(t => /failed/i.test(t.textContent))")));
     await s.shot("03-after-panic");
+    // The quality setting's Change link opens Settings at its tab, over the file.
+    await s.click("//*[contains(@class,'sv-reads-list-foot')]//button[normalize-space()='Change']");
+    const linkedTab = (await s.waitFor("document.querySelector('.sv-panel-settings .ps-settings')", 5000))
+      ? await s.exec("const t = document.querySelector('.sv-panel-settings [role=tab][aria-selected=true]'); return t ? [t.textContent, !!document.getElementById(t.getAttribute('aria-controls'))?.textContent.includes('Minimum quality')] : null")
+      : null;
+    check("The Reads tab's Change link opens Settings at Sequencing", JSON.stringify(linkedTab) === JSON.stringify(["Sequencing", true]), JSON.stringify(linkedTab));
+    await s.exec("window.__strandivo.menu('settings')");
+    await s.waitFor("!document.querySelector('.sv-panel')", 3000);
 
     // --- what Home and Settings say in a browser ---
     await s.exec("window.__strandivo.showHome()");
@@ -502,7 +510,19 @@ async function main(outDir) {
       "const p = document.querySelector('.sv-panel-settings'); const box = Array.from(p?.querySelectorAll('label') ?? []).find(l => /Share anonymous usage statistics/.test(l.textContent))?.querySelector('input'); return { updates: /Check for updates/.test(p?.textContent ?? ''), shared: box ? box.checked : null }"
     );
     check("Settings offers no update checks in a browser, and statistics stay as turned off", settings.updates === false && settings.shared === false, JSON.stringify(settings));
+    // In tabs: the arrow keys move along them, and Settings opens again at the last one.
+    const tabNames = await s.exec("return Array.from(document.querySelectorAll('.sv-panel-settings [role=tab]')).map(t => t.textContent)");
+    check("Settings is in tabs, the last about privacy alone in a browser", tabNames.length === 6 && tabNames[0] === "General" && tabNames.at(-1) === "Privacy", JSON.stringify(tabNames));
+    await s.click("//*[contains(@class,'sv-panel-settings')]//button[@role='tab' and normalize-space()='Primers']", "xpath");
+    await s.exec("document.querySelector('.sv-panel-settings [role=tab][aria-selected=true]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))");
+    const onTab = "const t = document.querySelector('.sv-panel-settings [role=tab][aria-selected=true]'); return t ? [t.textContent, document.activeElement === t, !!document.getElementById(t.getAttribute('aria-controls'))?.textContent.includes('Minimum quality')] : null";
+    check("The right arrow key moves to the next tab and shows it", JSON.stringify(await s.exec(onTab)) === JSON.stringify(["Sequencing", true, true]), JSON.stringify(await s.exec(onTab)));
     await s.shot("04-settings");
+    await s.exec("window.__strandivo.menu('settings')");
+    await s.waitFor("!document.querySelector('.sv-panel')", 3000);
+    await s.exec("window.__strandivo.menu('settings')");
+    await s.waitFor("document.querySelector('.sv-panel-settings .ps-settings')", 5000);
+    check("Settings opens again at the tab last shown", (await s.exec(onTab))?.[0] === "Sequencing", JSON.stringify(await s.exec(onTab)));
     await s.exec("window.__strandivo.menu('settings')");
     await s.waitFor("!document.querySelector('.sv-panel')", 3000);
 

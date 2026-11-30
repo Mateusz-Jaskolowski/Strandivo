@@ -3470,6 +3470,44 @@ async function main() {
     check("Check for Updates… asks the feed Settings chose", await s.exec("return window.__e2eUpdate.feeds.at(-1) === 'preview'"));
     await s.exec("window.__strandivo.saveSettings({ previewUpdates: false })");
     check("Turning preview updates off drops the preview, then asks for a release", await s.waitFor("window.__e2eUpdate.dropped === 1 && document.querySelector('.sv-update').hidden === true && window.__e2eUpdate.feeds.at(-1) === 'stable'", 5000), await s.exec("return JSON.stringify(window.__e2eUpdate)"));
+    // A release is downloaded, then preview updates go on and off while the preview feed's
+    // answer is on its way. The shell keeps what it finds in place of the download, as this
+    // stand-in does, and drops the late preview, so the release is offered again to download.
+    await s.exec(`Object.assign(window.__e2eUpdate, { found: null, dropped: 0 });
+      const u = window.__e2eUpdate;
+      u.held = new Promise(go => (u.go = go));
+      window.__strandivoUpdate.check = async preview => {
+        u.feeds.push(preview ? "preview" : "stable");
+        if (preview) await u.held;
+        const version = preview ? "9.9.12-rc.1" : "9.9.11";
+        if (u.found?.version !== version) u.found = { version, downloaded: false };
+        return { version, currentVersion: "0.1.0", notes: "", ready: u.found.downloaded };
+      };
+      window.__strandivoUpdate.download = async () => { u.found.downloaded = true; };
+      window.__strandivoUpdate.restart = async () => {
+        if (!u.found?.downloaded) throw new Error("The update hasn't been downloaded yet.");
+        u.restarts++;
+      };
+      window.__strandivoUpdate.dropPreview = async () => {
+        u.dropped++;
+        if (u.found?.version.includes("-")) u.found = null;
+      };`);
+    await s.execAsync("const done = arguments[arguments.length - 1]; window.__strandivo.checkForUpdates().then(() => done(true), e => done(String(e)));");
+    await s.click("//*[contains(@class,'sv-update')]//button[normalize-space()='Install and restart']", "xpath");
+    const staged = await s.waitFor(`/9\\.9\\.11 is ready to install/.test(${updateStrip}?.textContent)`, 3000);
+    await s.exec("window.__strandivo.saveSettings({ previewUpdates: true })");
+    await s.waitFor("window.__e2eUpdate.feeds.at(-1) === 'preview'", 5000);
+    await s.exec("window.__strandivo.saveSettings({ previewUpdates: false })");
+    await s.waitFor("window.__e2eUpdate.dropped === 1", 5000);
+    await s.exec("window.__e2eUpdate.go()");
+    const reoffered = await s.waitFor(`window.__e2eUpdate.dropped === 2 && window.__e2eUpdate.feeds.at(-1) === 'stable' && /Strandivo 9\\.9\\.11 is available/.test(${updateStrip}?.textContent)`, 5000);
+    check(
+      "A late preview after preview updates go off takes the release's download, and the release is offered to download again",
+      staged && reoffered,
+      await s.exec(`return JSON.stringify({ staged: ${staged}, feeds: window.__e2eUpdate.feeds.slice(-3), found: window.__e2eUpdate.found, strip: ${updateStrip}?.textContent ?? 'no strip' })`)
+    );
+    await s.exec("Array.from(document.querySelectorAll('.sv-update button')).find(b => b.textContent === 'Later')?.click()");
+    await s.waitFor("document.querySelector('.sv-update').hidden === true", 3000);
 
     // After an update: the start says so once, in the same strip.
     await s.exec("localStorage.setItem('strandivo.updates', JSON.stringify({ shownVersion: '0.0.1' }));");

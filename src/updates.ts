@@ -189,11 +189,19 @@ export function startUpdates(until: Promise<unknown> = Promise.resolve()): Updat
         if (asked) toast("Strandivo is up to date.", "success", 4000);
         return;
       }
-      // Asked on the preview feed just before preview updates were turned off.
-      if (!onChannel(u.version, loadSettings().previewUpdates === true)) return void dropPreviewUpdate().catch(() => {});
+      // Asked on the preview feed just before preview updates were turned off. The shell
+      // kept the preview in place of what it had found before, a downloaded release
+      // included, so the strip forgets that too; with automatic checks on, the check on the
+      // release feed that follows offers the release again, as the shell then has it.
+      if (!onChannel(u.version, loadSettings().previewUpdates === true)) {
+        found = null;
+        ready = false;
+        if (about) hide();
+        return void dropPreviewUpdate().catch(() => {});
+      }
       if (!shouldOffer(u.version, remembered(), asked)) return;
-      if (found?.version !== u.version) ready = u.ready;
-      else ready ||= u.ready;
+      // Ready only if the shell has the download: a check can replace what it had.
+      ready = u.ready;
       found = u;
       showOffer();
     } catch (e) {

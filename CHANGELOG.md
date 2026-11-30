@@ -16,6 +16,8 @@ with Unreleased's notes and leaves them where they are.
 
 ## Unreleased
 
+## 0.6.0
+
 Primers have a new inspector and one dialog for adding or editing them. The PCR product
 dialog shows your product on a gel, works out the cycling program and reaction mix from
 NEB's protocols and prints a plan for the bench. Edits to bases show a card first,

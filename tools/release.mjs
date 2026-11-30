@@ -51,7 +51,7 @@ export function pullRequestBody(version, notes) {
   const candidate = isPrerelease(version);
   return [
     candidate
-      ? `Release candidate ${version}, to try the signed build before the release. It goes out as a pre-release: updates and the Download page skip it. Its notes are Unreleased's, which stays as it is (the first paragraph is what the app shows):`
+      ? `Release candidate ${version}, to try the signed build before the release. It goes out as a pre-release: the Download page skips it, and updates offer it only to copies with Include preview updates on. Its notes are Unreleased's, which stays as it is (the first paragraph is what the app shows):`
       : `Releases ${version}. Its notes, as CHANGELOG.md now has them (the first paragraph is what the app shows):`,
     "",
     `> ${notes.summary}`,
@@ -60,7 +60,7 @@ export function pullRequestBody(version, notes) {
     "",
     "## After merging",
     "",
-    `Run \`npm run release:tag\` on main. It tags the merge commit, which starts the release build, asks you to approve it, checks the draft and ${candidate ? "publishes it as a pre-release; then install it from its release page" : "asks you to publish it"}.`
+    `Run \`npm run release:tag\` on main. It tags the merge commit, which starts the release build, asks you to approve it, checks the draft and asks you to publish it${candidate ? " as a pre-release, which copies with preview updates on are offered at once; then install it from its release page" : ""}.`
   ].join("\n");
 }
 

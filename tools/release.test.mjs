@@ -15,7 +15,11 @@ test("the pull request quotes the short notes and says what comes next", () => {
   assert.match(body, /^> Faster maps\.$/m);
   assert.match(body, /^- Labels\.$/m);
   assert.match(body, /npm run release:tag/);
-  assert.match(pullRequestBody("0.4.0-rc.1", { summary: "Faster maps.", details: "" }), /pre-release/);
+  assert.match(body, /asks you to publish it\.$/);
+  // A candidate reaches copies with preview updates on, once a maintainer says to publish it.
+  const candidate = pullRequestBody("0.4.0-rc.1", { summary: "Faster maps.", details: "" });
+  assert.match(candidate, /pre-release: the Download page skips it, and updates offer it only to copies with Include preview updates on\./);
+  assert.match(candidate, /asks you to publish it as a pre-release, which copies with preview updates on are offered at once/);
 });
 
 test("a release candidate's version is set from Unreleased's notes", () => {

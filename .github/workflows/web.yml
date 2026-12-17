@@ -70,7 +70,7 @@ jobs:
           targets: wasm32-unknown-unknown
 
       - name: Install
-        run: .github/scripts/run.sh "npm install" npm install --no-audit --no-fund
+        run: .github/scripts/run.sh "npm ci" npm ci --no-audit --no-fund
 
       - name: Unit tests
         run: .github/scripts/run.sh "Interface logic tests" npm test

@@ -19,6 +19,11 @@ and CI checks that they exist.
   a plugin in a patch release, and `@tauri-apps/api` and `@tauri-apps/cli` stay on the
   `tauri` crate's minor version. The Tauri CLI refuses to build when a package's minor
   version differs from its crate's, and a CLI left to float changes the installers unseen.
+- Use `npm ci` for a clean install, as the checks, installers and web build do. Commit
+  `package-lock.json` with any dependency change. If the lockfile needs replacing, generate
+  it without `node_modules` present so npm includes native packages for the other platforms.
+  The release script updates both copies of the app version in the lockfile without
+  resolving dependencies again.
 - **Releases and the update key**: the key that signs updates is a secret of the `release`
   environment only (`v*` tags may use it, a maintainer approves each run, and the "Protect
   release tags" ruleset lets only admins create, move or delete `v*` tags). Never give it
@@ -84,8 +89,8 @@ and CI checks that they exist.
   only reads issues, never closes one, and stops if it can't read them.
   Tagging stays a person's step: an Actions token that could push `v*` tags would get
   round the ruleset that keeps them to admins. `check-version` in
-  `.github/scripts/release.mjs` fails a tag that doesn't match the three
-  files or has no notes, `latest-json` writes the manifest from the `.sig` files the builds
+  `.github/scripts/release.mjs` fails a tag that disagrees with the app version in npm,
+  Cargo or Tauri, or has no notes. `latest-json` writes the manifest from the `.sig` files the builds
   made, and the section becomes the release's text. `name-files` gives each file its
   published name first (`RELEASE_FILES`): the system in words people use
   (`Strandivo_Mac_Intel.dmg`, not the build's x64) and no version, so a release lists each

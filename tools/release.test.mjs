@@ -3,12 +3,23 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { jobProgress, openCandidatesProblem, publishArgs, pullRequestBody, wrap } from "./release.mjs";
 import { setVersion } from "./set-version.mjs";
+import { versionProblems, versions } from "../.github/scripts/release.mjs";
+
+const versionFiles = ["package.json", "package-lock.json", "src-tauri/tauri.conf.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock"];
+
+function versionFixture(t) {
+  const repo = fileURLToPath(new URL("..", import.meta.url));
+  const dir = mkdtempSync(join(tmpdir(), "strandivo-version-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const f of versionFiles) cpSync(join(repo, f), join(dir, f));
+  return dir;
+}
 
 test("the pull request quotes the short notes and says what comes next", () => {
   const body = pullRequestBody("0.3.0", { summary: "Faster maps.", details: "- Labels." });
@@ -22,36 +33,49 @@ test("the pull request quotes the short notes and says what comes next", () => {
   assert.match(candidate, /asks you to publish it as a pre-release, which copies with preview updates on are offered at once/);
 });
 
-test("a release candidate's version is set from Unreleased's notes", () => {
-  const repo = fileURLToPath(new URL("..", import.meta.url));
-  const dir = mkdtempSync(join(tmpdir(), "strandivo-rc-"));
-  for (const f of ["package.json", "src-tauri/tauri.conf.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock"]) {
-    cpSync(join(repo, f), join(dir, f));
-  }
+test("a release candidate's version is set from Unreleased's notes", t => {
+  const dir = versionFixture(t);
   writeFileSync(join(dir, "CHANGELOG.md"), "## Unreleased\n\n## 9.8.7\n\nOld.\n");
   assert.throws(() => setVersion(dir, "9.9.0-rc.1"), /Unreleased's/);
   writeFileSync(join(dir, "CHANGELOG.md"), "## Unreleased\n\nNew things.\n\n## 9.8.7\n\nOld.\n");
   setVersion(dir, "9.9.0-rc.1");
+  assert.deepEqual(versionProblems("v9.9.0-rc.1", versions(dir)), []);
   assert.equal(JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).version, "9.9.0-rc.1");
   // The release itself still needs its own section.
   assert.throws(() => setVersion(dir, "9.9.0"), /"## 9\.9\.0" section/);
 });
 
-test("the version is set in all four files, and not without notes", () => {
-  const repo = fileURLToPath(new URL("..", import.meta.url));
-  const dir = mkdtempSync(join(tmpdir(), "strandivo-version-"));
-  for (const f of ["package.json", "src-tauri/tauri.conf.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock"]) {
-    cpSync(join(repo, f), join(dir, f));
-  }
+test("a release updates all version files without changing dependencies and requires notes", t => {
+  const dir = versionFixture(t);
+  const lockPath = join(dir, "package-lock.json");
+  const expected = JSON.parse(readFileSync(lockPath, "utf8"));
   writeFileSync(join(dir, "CHANGELOG.md"), "## 9.8.7\n\nNotes.\n");
   assert.throws(() => setVersion(dir, "9.8.8"), /Write 9\.8\.8's notes/);
-  assert.equal(setVersion(dir, "9.8.7").length, 4);
+  assert.deepEqual(setVersion(dir, "9.8.7").sort(), versionFiles.toSorted());
   // Setting it again changes nothing and doesn't fail.
   setVersion(dir, "9.8.7");
+  expected.version = "9.8.7";
+  expected.packages[""].version = "9.8.7";
+  assert.deepEqual(JSON.parse(readFileSync(lockPath, "utf8")), expected);
   assert.equal(JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).version, "9.8.7");
   assert.equal(JSON.parse(readFileSync(join(dir, "src-tauri/tauri.conf.json"), "utf8")).version, "9.8.7");
   assert.match(readFileSync(join(dir, "src-tauri/Cargo.toml"), "utf8"), /^\[package\][^[]*?^version = "9\.8\.7"/m);
   assert.match(readFileSync(join(dir, "src-tauri/Cargo.lock"), "utf8"), /name = "strandivo"\nversion = "9\.8\.7"/);
+});
+
+test("a stale version in either part of the npm lockfile blocks a release tag", t => {
+  const dir = versionFixture(t);
+  const lockPath = join(dir, "package-lock.json");
+  const original = JSON.parse(readFileSync(lockPath, "utf8"));
+  for (const entry of [original, original.packages[""]]) {
+    const current = entry.version;
+    entry.version = "0.0.0-stale";
+    writeFileSync(lockPath, JSON.stringify(original));
+    const problems = versionProblems(`v${current}`, versions(dir));
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /package-lock\.json.*0\.0\.0-stale/);
+    entry.version = current;
+  }
 });
 
 test("a commit's body is wrapped at spaces", () => {

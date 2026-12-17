@@ -5,8 +5,8 @@
 // Release helpers for build.yml.
 //
 //   node .github/scripts/release.mjs check-version v0.2.0
-//     Fails unless package.json, src-tauri/Cargo.toml and src-tauri/tauri.conf.json all say
-//     0.2.0, so the version a release announces is the one its app reports.
+//     Fails unless package.json, package-lock.json, src-tauri/Cargo.toml and
+//     src-tauri/tauri.conf.json agree on 0.2.0, the version the app reports.
 //     It also fails one CHANGELOG.md has no section for.
 //   node .github/scripts/release.mjs name-files <dir> <tag>
 //     Gives each file the builds left in <dir>, and its signature, the name it is published
@@ -110,12 +110,15 @@ export function releaseNames(names, tag) {
   return renames;
 }
 
-/** The versions a release must agree on, read from the three files that state one. */
+/** The app versions a release must agree on, including both copies in npm's lockfile. */
 export function versions(root) {
   const read = p => readFileSync(join(root, p), "utf8");
+  const lock = JSON.parse(read("package-lock.json"));
   const cargo = read("src-tauri/Cargo.toml").match(/^\[package\][^[]*?^version\s*=\s*"([^"]+)"/m);
   return {
     "package.json": JSON.parse(read("package.json")).version,
+    "package-lock.json": lock.version,
+    "package-lock.json (root package)": lock.packages?.[""]?.version,
     "src-tauri/Cargo.toml": cargo ? cargo[1] : undefined,
     "src-tauri/tauri.conf.json": JSON.parse(read("src-tauri/tauri.conf.json")).version
   };
@@ -225,7 +228,7 @@ function main([command, ...args]) {
       console.error(`Can't release ${args[0]}:\n  ${problems.join("\n  ")}\nRun npm run version <x.y.z>, commit, and tag that commit.`);
       process.exit(1);
     }
-    console.log(`All three files say ${args[0].slice(1)}.`);
+    console.log(`All app versions match ${args[0].slice(1)}.`);
   } else if (command === "latest-json") {
     const [dir, tag, repo] = args;
     const files = Object.fromEntries(readdirSync(dir).map(n => [n, n.endsWith(".sig") ? readFileSync(join(dir, n), "utf8") : ""]));

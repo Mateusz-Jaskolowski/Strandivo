@@ -71,7 +71,7 @@ test("a release tag must match the version in every file", () => {
   assert.deepEqual(versionProblems("v0.2.0-rc.1", { "package.json": "0.2.0-rc.1" }), []);
 });
 
-test("the repository's three files agree on one version today", () => {
+test("the repository's app versions agree today", () => {
   const found = versions(fileURLToPath(new URL("../..", import.meta.url)));
   const values = new Set(Object.values(found));
   assert.equal(values.size, 1, JSON.stringify(found));

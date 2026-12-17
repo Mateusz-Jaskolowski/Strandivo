@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       command:
-        description: Shell command to run after npm install
+        description: Shell command to run after npm ci
         required: true
       os:
         description: Runner
@@ -14,7 +14,7 @@ on:
         options: [ubuntu-24.04, macos-latest, windows-latest]
         default: ubuntu-24.04
       install:
-        description: Run npm install first
+        description: Run npm ci first
         type: boolean
         default: true
 
@@ -34,7 +34,7 @@ jobs:
       - name: Install JavaScript dependencies
         if: ${{ inputs.install }}
         shell: bash
-        run: npm install --no-audit --no-fund > /dev/null 2>&1 || echo "::warning::npm install failed"
+        run: npm ci --no-audit --no-fund > /dev/null 2>&1 || echo "::warning::npm ci failed"
       - name: Run command
         shell: bash
         env:

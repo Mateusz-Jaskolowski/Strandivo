@@ -6,7 +6,7 @@
 //
 //   npm run version 0.2.0
 //
-// package.json, src-tauri/Cargo.toml (and its entry in src-tauri/Cargo.lock) and
+// package.json, src-tauri/Cargo.toml, both lockfiles and
 // src-tauri/tauri.conf.json. `npm run release` (tools/release.mjs) calls it, so it is
 // rarely run by hand. Run with --experimental-strip-types, as it reads the changelog with
 // the app's own code.
@@ -35,13 +35,19 @@ export function setVersion(root, version) {
   if (!releaseNotesFor(changelog, version)?.summary) {
     throw new Error(`Write ${version}'s notes in CHANGELOG.md first: a "## ${version}" section whose first paragraph is the short version the app shows${version.includes("-") ? ", or for a release candidate, Unreleased's" : ""}.`);
   }
+  // npm records the app twice. Leave every dependency as it was, even one at the old app version.
+  const lockPath = join(root, "package-lock.json");
+  const lock = JSON.parse(readFileSync(lockPath, "utf8"));
+  lock.version = version;
+  lock.packages[""].version = version;
   for (const [path, place] of PLACES) {
     const file = join(root, path);
     const before = readFileSync(file, "utf8");
     if (!place.test(before)) throw new Error(`Found no version to set in ${path}.`);
     writeFileSync(file, before.replace(place, `$1${version}$2`));
   }
-  return PLACES.map(([path]) => path);
+  writeFileSync(lockPath, JSON.stringify(lock, null, 2) + "\n");
+  return [...PLACES.map(([path]) => path), "package-lock.json"];
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

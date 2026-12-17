@@ -125,7 +125,7 @@ Requirements: [Node.js 22+](https://nodejs.org), [Rust](https://rustup.rs), and 
 [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your OS.
 
 ```sh
-npm install
+npm ci
 npm run app:dev     # run the app with live reload
 npm run app:build   # build an installer for this computer (unsigned, without update files)
 ```

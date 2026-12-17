@@ -117,7 +117,7 @@ jobs:
       - name: Install JavaScript dependencies
         id: npm
         if: ${{ !cancelled() }}
-        run: .github/scripts/run.sh "npm install" npm install --no-audit --no-fund
+        run: .github/scripts/run.sh "npm ci" npm ci --no-audit --no-fund
 
       - name: Interface logic tests
         if: ${{ !cancelled() && steps.npm.outcome == 'success' }}

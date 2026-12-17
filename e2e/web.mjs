@@ -300,23 +300,35 @@ function resolutionFits(png, svg) {
 async function savedImages(s, scope, name, kinds = ["svg", "png"]) {
   const out = {};
   for (const kind of kinds) {
-    out[kind] = await s.execAsync(`
+    const filename = `${name}.${kind}`;
+    const result = await s.execAsync(`
       (async () => {
         const root = await navigator.storage.getDirectory();
-        window.showSaveFilePicker = async () => root.getFileHandle('${name}.${kind}', { create: true });
+        const filename = arguments[0];
+        window.showSaveFilePicker = async () => root.getFileHandle(filename, { create: true });
         const button = Array.from(document.querySelectorAll('.${scope} button')).find(b => b.textContent.includes('Save as ${kind.toUpperCase()}'));
+        const messages = () => Array.from(document.querySelectorAll('.ps-toast'));
+        const previous = new Set(messages());
         button.click();
+        // The picker may still be creating the file. Read it only after the app has
+        // closed the writer and announced this particular save.
         for (let i = 0; i < 50; i++) {
           await new Promise(r => setTimeout(r, 100));
-          const file = await (await root.getFileHandle('${name}.${kind}')).getFile();
-          if (!file.size) continue;
+          const fresh = messages().filter(t => !previous.has(t));
+          const error = fresh.find(t => t.classList.contains('ps-toast-error'));
+          if (error) throw new Error(error.textContent);
+          if (!fresh.some(t => t.textContent === 'Saved ' + filename)) continue;
+          const file = await (await root.getFileHandle(filename)).getFile();
+          if (!file.size) throw new Error('Saved file is empty');
           if ('${kind}' === 'svg') return file.text();
           const bytes = new Uint8Array(await file.arrayBuffer());
           const v = new DataView(bytes.buffer);
           return { png: String.fromCharCode(...bytes.subarray(1, 4)) === 'PNG', width: v.getUint32(16), height: v.getUint32(20), dpi: String.fromCharCode(...bytes.subarray(0, 100)).includes('pHYs'), ...(await (${PNG_PIXELS})(bytes).catch(e => ({ error: String(e) }))) };
         }
-        return null;
-      })().then(done, e => done(String(e)));`);
+        throw new Error('Timed out waiting for the save to finish');
+      })().then(value => done({ value }), e => done({ error: String(e) }));`, filename);
+    if (result.error) throw new Error(`Saving ${filename}: ${result.error}`);
+    out[kind] = result.value;
   }
   return out;
 }

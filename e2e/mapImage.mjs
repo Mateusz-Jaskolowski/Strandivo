@@ -157,6 +157,7 @@ export async function checkMapImage(s, check, save) {
   // Every text and line of the saved SVG measured where another program draws it.
   const outside = svg => s.exec(`
     const el = document.importNode(new DOMParser().parseFromString(arguments[0], 'image/svg+xml').documentElement, true);
+    if (!(el instanceof SVGSVGElement)) throw new Error('Expected an SVG root, got ' + el.localName);
     el.style.cssText = 'position:fixed;left:-30000px;top:0';
     document.body.appendChild(el);
     const vb = el.viewBox.baseVal;

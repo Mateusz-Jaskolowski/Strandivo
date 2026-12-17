@@ -10,7 +10,7 @@
 
 import { codingPositions, isCoding, isForward, translateCodon } from "./genetics.ts";
 import { regionRange, regionsOf, type ProteinRegion } from "./regions.ts";
-import { basesIn, complement, inRange, insertBases, rangeLength, rangesOverlap, rangeWithin, replaceRange, type EdgeSide, type Range, type SeqData, type SeqFeature } from "./seqdata.ts";
+import { basesIn, complement, inRange, insertBases, rangeLength, rangesOverlap, rangeWithin, replaceRange, withinOrderedSpan, type EdgeSide, type Range, type SeqData, type SeqFeature } from "./seqdata.ts";
 import { indelName } from "./variants.ts";
 
 /** An edit waiting in the card. */
@@ -248,7 +248,7 @@ function sortAnnotations(d: SeqData, e: PendingEdit): Sorted {
       continue;
     }
     const left = range.start > 0 || d.circular ? (range.start - 1 + n) % n : null;
-    if (x.parts.some(r => rangeWithin(range, r, n))) s.holds.push(x);
+    if (x.parts.some(r => withinOrderedSpan(range, r, n))) s.holds.push(x);
     else if (rangeWithin(x.whole, range, n)) s.removed.push(x);
     else if (!x.takes) s.outside.push(x);
     else if (left !== null && x.parts.some(r => inRange(r, left) && rangesOverlap(r, range, n))) s.before.push(x);

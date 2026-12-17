@@ -144,15 +144,15 @@ export function pieces(r: Range, n: number): Range[] {
   return out;
 }
 
-/** Is `inner` entirely within `outer`? */
+/** Does outer cover every base of inner? A full circle has no gap at its start. */
 export function rangeWithin(inner: Range, outer: Range, n: number): boolean {
-  if (rangeLength(inner, n) > rangeLength(outer, n)) return false;
-  // Walk from outer.start; inner must start and end within outer's span, in order.
-  const offset = (p: number) => (p - outer.start + n) % n;
-  const len = rangeLength(outer, n);
-  const s = offset(inner.start);
-  const e = offset(inner.end);
-  return s < len && e < len && s <= e;
+  return (n > 0 && rangeLength(outer, n) === n) || withinOrderedSpan(inner, outer, n);
+}
+
+/** Can we walk inner without passing outer's end? Even a full-length CDS has two ends. */
+export function withinOrderedSpan(inner: Range, outer: Range, n: number): boolean {
+  const offset = (inner.start - outer.start + n) % n;
+  return offset + rangeLength(inner, n) <= rangeLength(outer, n);
 }
 
 export function rangesOverlap(a: Range, b: Range, n: number): boolean {
@@ -529,7 +529,7 @@ export function featureGaps(f: { start: number; end: number; locations?: Range[]
     if (parts[i + 1].start === from) continue;
     const gap = { start: from, end: (parts[i + 1].start - 1 + n) % n };
     // Overlapping or out-of-order parts aren't gaps.
-    if (rangeWithin(gap, f, n)) out.push(gap);
+    if (withinOrderedSpan(gap, f, n)) out.push(gap);
   }
   return out;
 }

@@ -25,6 +25,9 @@ with Unreleased's notes and leaves them where they are.
   Sequencing, Plasmid info, and Updates and privacy, so each kind of setting is one click
   away instead of down a long page. It opens at the tab you used last, and the links to a
   setting from the Info and Reads tabs open the tab that has it.
+- When a feature spans the whole plasmid, the inspector now lists features, primers and
+  cut sites that cross its starting point. Deleting the whole plasmid now warns that
+  features crossing the origin will be removed.
 
 ## 0.6.0
 

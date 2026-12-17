@@ -97,7 +97,10 @@ when it reads files there; the ones in `docs/agents/` are read when the task nee
 
 - **Coordinates** are 0-based and inclusive. On a circular sequence a range with
   `start > end` crosses the origin; every function on ranges must handle that. The
-  interface shows positions 1-based. A feature in parts on a linear sequence is the
+  interface shows positions 1-based. `rangeWithin` checks which bases a range covers, so
+  a whole circle contains every range. Use `withinOrderedSpan` when the ends matter,
+  such as for a region that must fit between the two ends of a CDS.
+  A feature in parts on a linear sequence is the
   exception: its `start` is its first part's and its `end` its last part's, so one that
   crossed the origin before Make linear, or a file's `join(301..366,1..4)`, has
   `start > end` while its `locations` are ordered and in range. Its parts are what it

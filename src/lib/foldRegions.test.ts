@@ -50,6 +50,13 @@ function foldAll(d: SeqData, pick = (r: FoldRow) => r.tickable) {
   return foldFeatures(d, "cds", new Map(rows(d).filter(pick).map(r => [r.feature.id, r.region.kind])), { makeId: () => `r${++n}` });
 }
 
+test("a feature spanning both ends of a full-circle CDS cannot become a single region", () => {
+  const tag = feature("tag", "misc_feature", { start: 27, end: 2 });
+  const d = { ...doc([tag], { cds: { start: 0, end: 29 } }), circular: true, sequence: "C".repeat(30) };
+  assert.deepEqual(rows(d), []);
+  assert.deepEqual(foldTargets(d, tag), []);
+});
+
 test("a library's frameworks and CDRs become the regions the curated file has for them", async () => {
   const library = await load("testdata/library/library-parent.gb");
   const curated = regionsOf((await load("testdata/library/protein-regions.gb")).features.find(f => f.name === "Nanobody")!);

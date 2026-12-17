@@ -43,6 +43,18 @@ test("ranges, including ones across the origin", () => {
   assert.ok(rangeWithin({ start: 3, end: 4 }, { start: 2, end: 6 }, 10));
 });
 
+test("circular containment agrees with the bases covered, even across a whole circle's start", () => {
+  for (let n = 1; n <= 14; n++) {
+    const positions = Array.from({ length: n }, (_, i) => i);
+    const ranges = positions.flatMap(start => positions.map(end => ({ start, end })));
+    for (const outer of ranges) for (const inner of ranges) {
+      const covered = positions.every(p => !inRange(inner, p) || inRange(outer, p));
+      assert.equal(rangeWithin(inner, outer, n), covered,
+        `${inner.start}..${inner.end} in ${outer.start}..${outer.end} on ${n} bases`);
+    }
+  }
+});
+
 test("inserting bases shifts and stretches annotations", () => {
   const d = doc("AAAAACCCCCGGGGG", [feat("before", 0, 3), feat("over", 3, 8), feat("after", 10, 12)]);
   const out = insertBases(d, 5, "TT");

@@ -10,7 +10,7 @@
 // Pure, so it is unit-tested.
 
 import { codingPositions, featurePositions, translateCodon } from "./genetics.ts";
-import { complement, inRange, rangeLength, rangeWithin, type Range, type SeqData, type SeqFeature } from "./seqdata.ts";
+import { complement, inRange, rangeLength, withinOrderedSpan, type Range, type SeqData, type SeqFeature } from "./seqdata.ts";
 import type { Feature, VariableDesign } from "./types.ts";
 import { formatDesign, parseDesign } from "./variable.ts";
 
@@ -28,7 +28,7 @@ export function proteinLength(f: SeqFeature, sequence: string): number {
 
 /** Map selected DNA into the CDS's frame, including whole codons at either edge. */
 export function selectedProteinResidues(f: SeqFeature, range: Range, sequence: string) {
-  if (!rangeWithin(range, f, sequence.length)) return null;
+  if (!withinOrderedSpan(range, f, sequence.length)) return null;
   const positions = codingPositions(f, sequence.length);
   const length = proteinLength(f, sequence);
   let first = -1;

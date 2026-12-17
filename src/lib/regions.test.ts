@@ -437,6 +437,12 @@ test("region selections follow a spliced CDS and can cross a circular origin", (
   assert.deepEqual(selectedProteinResidues(wrapped, { start: 93, end: 4 }, "A".repeat(100)), { start: 2, end: 5, rounded: false });
 });
 
+test("the ends of a protein are separate even when its CDS covers the whole circle", () => {
+  const d = doc({ before: 0, after: 0 });
+  const across = { start: d.sequence.length - 6, end: 2 };
+  assert.equal(selectedProteinResidues(cds(d), across, d.sequence), null);
+});
+
 test("overlapping CDSs are all offered as parents for a selected protein region", () => {
   const d = doc();
   const f = cds(d);

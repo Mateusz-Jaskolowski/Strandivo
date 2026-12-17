@@ -9,7 +9,7 @@
 
 import { codingPositions, featurePositions, isForward, translateCodon } from "./genetics.ts";
 import { otherQualifiers } from "./featureNotes.ts";
-import { complement, newId, rangeWithin, type SeqData, type SeqFeature } from "./seqdata.ts";
+import { complement, newId, withinOrderedSpan, type SeqData, type SeqFeature } from "./seqdata.ts";
 import { nextRegionColor, parseRegionFeatureNote, regionsOf, withRegions, type ProteinRegion } from "./regions.ts";
 import { designOf } from "./variable.ts";
 
@@ -137,7 +137,7 @@ function rowFor(d: SeqData, p: Protein, f: SeqFeature, fills?: Fills): FoldRow |
   const coding = type === "cds";
   if (f.id === cds.id || !(coding || GENERIC.has(type) || PROTEIN.has(type) || OTHER.has(type))) return null;
   if (GENERIC.has(type) && DNA_NAME.test(f.name)) return null;
-  if (!rangeWithin({ start: f.start, end: f.end }, cds, n)) return null;
+  if (!withinOrderedSpan({ start: f.start, end: f.end }, cds, n)) return null;
   // Every base must be in the protein: none in an intron, before the first whole codon or
   // past the CDS's ends.
   const bases = [...new Set(featurePositions(f, n))];
@@ -224,7 +224,7 @@ export const foldOffered = (rows: readonly FoldRow[]) => rows.filter(r => r.tick
 export function foldTargets(d: SeqData, f: SeqFeature, fills?: Fills): { cds: SeqFeature; row: FoldRow }[] {
   const n = d.sequence.length;
   return d.features.flatMap(cds => {
-    if (cds.id === f.id || cds.type.toUpperCase() !== "CDS" || !rangeWithin({ start: f.start, end: f.end }, cds, n)) return [];
+    if (cds.id === f.id || cds.type.toUpperCase() !== "CDS" || !withinOrderedSpan({ start: f.start, end: f.end }, cds, n)) return [];
     const p = proteinOf(d, cds, fills);
     const row = p.length ? rowFor(d, p, f, fills) : null;
     return row?.tickable ? [{ cds, row }] : [];

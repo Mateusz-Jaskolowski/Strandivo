@@ -39,6 +39,19 @@ const remove = (range: Range): PendingEdit => ({ range, at: 0, bases: "", side: 
 const notes = (d: SeqData, e: PendingEdit) => describeEdit(d, e, false).notes.map(n => (n.warn ? `⚠ ${n.text}` : n.text));
 const regionResidues = (d: SeqData) => regionsOf(d.features[0]).map(r => `${r.name} ${r.start}–${r.end}`);
 
+test("editing the whole circle removes a feature across the origin, even when its ends meet", () => {
+  const d = doc();
+  const all = { start: 0, end: d.sequence.length - 1 };
+  for (const end of [2, 9]) {
+    const feature = { ...d.features[0], type: "misc_feature", notes: {}, start: 10, end };
+    const data = { ...d, features: [feature], primers: [] };
+    for (const edit of [remove(all), replace(all, "AAA")]) {
+      assert.deepEqual(notes(data, edit), ["⚠ Removes gene"]);
+      assert.deepEqual(applyEdit(data, edit).data.features, []);
+    }
+  }
+});
+
 test("as many bases as were selected is green and moves nothing", () => {
   const r = describeEdit(doc(), replace(residues(3, 3), "GCT"), true);
   assert.equal(r.verb, "Replace");

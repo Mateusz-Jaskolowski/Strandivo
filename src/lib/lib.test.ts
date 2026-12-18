@@ -337,3 +337,19 @@ test("reads primers from SnapGene files", async () => {
 
   assert.deepEqual(snapgenePrimers(file("pFA-KanMX4.dna")), []);
 });
+
+test("import warnings name the corrected end in file coordinates, once for each distinct message", async () => {
+  const { parseSequenceFile } = await import("../doc/fileio.ts");
+  const feature = '     misc_feature    2..999\n                     /label="example"\n';
+  const read = (features: string) => parseSequenceFile(new TextEncoder().encode(`LOCUS       sample 10 bp DNA linear
+FEATURES             Location/Qualifiers
+${features}ORIGIN
+        1 aaaaaaaaaa
+//
+`), "sample.gb");
+  const corrected = await read(feature.repeat(2));
+  assert.equal(corrected.sequences[0].features[0].end, 9);
+  assert.deepEqual(corrected.warnings, ["The end of “example” was out of range and was set to position 10."]);
+  assert.deepEqual((await read(feature.replace("2..999", "0..5"))).warnings, ["The start of “example” was out of range and was set to position 1."]);
+  assert.deepEqual((await read(feature.replace("999", "10"))).warnings, []);
+});

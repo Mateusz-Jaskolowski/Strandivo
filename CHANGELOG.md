@@ -31,6 +31,8 @@ with Unreleased's notes and leaves them where they are.
   setting from the Info and Reads tabs open the tab that has it.
 - Home retries files it couldn’t read the next time it refreshes. If a folder is
   unavailable, its last file list stays visible and is marked as cached.
+- When Strandivo opens a file with warnings, you can review them in its tab,
+  including any feature positions the file reader corrected.
 - If you edit a file while it’s saving, pressing Save again now saves those edits too.
   Closing the file with Save keeps it open if you make more changes during the save.
 - When a feature spans the whole plasmid, the inspector now lists features, primers and

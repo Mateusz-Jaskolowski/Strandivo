@@ -5529,6 +5529,7 @@ text.sv-figure-pick.sv-selected { fill: var(--accent-text); }
    (src/updates.ts, src/crash.ts), which keep classes of their own so `.sv-offer` always
    means the file's. */
 .sv-offer,
+.sv-import-warnings,
 .sv-update,
 .sv-crash {
   display: flex;
@@ -5538,6 +5539,9 @@ text.sv-figure-pick.sv-selected { fill: var(--accent-text); }
   border-bottom: 1px solid var(--line);
   background: var(--panel);
   font-size: 13px;
+}
+.sv-import-list {
+  overflow-wrap: anywhere;
 }
 .sv-offer-text {
   flex: 1;

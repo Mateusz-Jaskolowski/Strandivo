@@ -823,6 +823,35 @@ async function main(outDir) {
         fire('drop');
       })().then(() => done(window.__e2eOverlay), e => done(String(e)));`;
     await s.exec("window.__strandivo.showHome()");
+    {
+      const count = await s.exec("return window.__strandivo.tabs().length");
+      await s.execAsync(drop("warnings.gb"), `LOCUS       sample 10 bp DNA linear
+FEATURES             Location/Qualifiers
+     misc_feature    2..999
+                     /label="example"
+     misc_feature    3..200
+                     /label="other"
+ORIGIN
+        1 aaaaaaaaaa
+//
+`);
+      const notice = "document.querySelector('.sv-import-warnings')";
+      const shown = await s.waitFor(`window.__strandivo.tabs().includes('warnings.gb') && ${notice}?.textContent.includes('2 warnings')`, 10000);
+      check("Opening a corrected file shows one notice for both warnings", shown && await s.exec("return document.querySelectorAll('.sv-import-warnings').length === 1"));
+      if (shown) {
+        await s.click("//*[contains(@class,'sv-import-warnings')]//button[starts-with(.,'Show warnings')]");
+        const details = await s.exec("return Array.from(document.querySelectorAll('.sv-import-list li'), li => li.textContent)");
+        check("Import warnings give corrected positions in file coordinates",
+          details.length === 2 && details.every(line => line.includes("position 10.")) && details.some(line => line.includes("example")) && details.some(line => line.includes("other")), JSON.stringify(details));
+        await s.click("//button[contains(@class,'sv-dialog-close')]");
+        await s.click("//*[contains(@class,'sv-import-warnings')]//button[.='Dismiss']");
+        await s.exec("const w = window.__strandivo; const tab = w.activeTab(); w.showHome(); w.showTab(tab);");
+        check("A dismissed warning stays dismissed on returning to the file", await s.exec(`return !!window.__strandivo.store && !${notice}`));
+      }
+      await s.exec("if (window.__strandivo.tabs().includes('warnings.gb')) window.__strandivo.closeTab()");
+      await s.waitFor(`window.__strandivo.tabs().length === ${count}`, 5000);
+      await s.exec("window.__strandivo.showHome()");
+    }
     const overlay = await s.execAsync(drop("dropped.gb", "/testdata/e2e/pUC19-annotated.gb"));
     check("A file dragged over the window shows where it will go", overlay === true, String(overlay));
     check("A file dropped on Home opens in a tab", await s.waitFor("window.__strandivo.tabs().includes('dropped.gb') && window.__strandivo.store", 15000));

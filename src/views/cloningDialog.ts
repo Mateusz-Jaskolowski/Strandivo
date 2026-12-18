@@ -557,6 +557,7 @@ export function openCloningDialog(ctx: DocContext) {
     if (o.waiting) result.push(h("p", { class: "sv-small sv-dim" }, o.waiting));
     if (o.product && o.layout) {
       const n = o.product.sequence.length;
+      const shared = o.layout.joins.reduce((sum, join) => sum + join.length, 0);
       result.push(
         h("div", { class: "sv-clone-result-head" }, h("span", { class: "sv-strong" }, o.product.name), h("span", { class: "sv-pane-note" }, `${fmt(n)} bp · ${o.product.circular ? "circular" : "linear"} · ${plural(o.product.features.length, "feature")}`)),
         productBar(n, o.layout)
@@ -566,7 +567,8 @@ export function openCloningDialog(ctx: DocContext) {
         h(
           "div",
           { class: "sv-clone-pieces" },
-          ...o.layout.pieces.map((p, i) => h("span", null, h("span", { class: "sv-clone-swatch", style: { background: PIECE_COLORS[i % PIECE_COLORS.length] } }), `${p.name} · ${fmt(p.length)} bp${p.flipped ? " · reversed" : ""}`))
+          ...o.layout.pieces.map((p, i) => h("span", null, h("span", { class: "sv-clone-swatch", style: { background: PIECE_COLORS[i % PIECE_COLORS.length] } }), `${p.name} · ${fmt(p.length)} bp${p.flipped ? " · reversed" : ""}`)),
+          shared ? h("span", { class: "sv-small sv-dim" }, `Piece lengths include ${fmt(shared)} bp of overlap, counted once in the product.`) : null
         )
       ]);
     }

@@ -43,6 +43,8 @@ with Unreleased's notes and leaves them where they are.
 - Error messages and other notices move out of the way of the buttons at the bottom
   of a dialog.
 - In the Digest dialog, the cursor stays where you type when you search for an enzyme.
+- Simulate cloning now shows how many bases the pieces share and counts them once
+  in the product length.
 - Home retries files it couldn’t read the next time it refreshes. If a folder is
   unavailable, its last file list stays visible and is marked as cached.
 - Saving a PDF skips temporary files left by an interrupted export. If another app

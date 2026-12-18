@@ -132,10 +132,13 @@ export function openPrimerDialog(ctx: DocContext, opts: PrimerDialogMode) {
   };
   document.addEventListener("pointerdown", onDocPointerDown);
 
+  const initialColor = color;
   const dlg = ctx.openDialog({
     title: editing ? "Edit Primer" : "Add Primer",
     note: editing ? `Editing ${editing.name} on ${d0.name || "this sequence"}.` : `Design or inspect a primer on ${d0.name || "this sequence"}.`,
     width: 780,
+    // A swatch, a strand change or a dragged end can change the draft without an input event.
+    dismissOnBackdrop: () => !colorPopOpen && color === initialColor && histIdx === 0,
     onClose: () => {
       resizeObs?.disconnect();
       document.removeEventListener("pointerdown", onDocPointerDown);

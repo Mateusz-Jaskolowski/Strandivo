@@ -11,6 +11,10 @@ and CI checks that they exist.
 
 ## Conventions
 
+- A click on the dimmed area can dismiss a primer dialog until a field changes. The
+  primer editor also protects changes made with the mouse, including dragged ends.
+  Only the top dialog responds, and dragging out of it never counts as a click.
+
 - **Primers** (`src/lib/primerAlign.ts`): a primer's `start..end` is the stretch of
   template it pairs with, from its 5′-most paired base to its 3′ end, changes included, as
   SnapGene stores a binding site; its 5′ tail is whatever lies beyond. What happens inside is

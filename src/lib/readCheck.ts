@@ -12,6 +12,8 @@ export const CHECK_EXTENSION = "svcheck";
 export interface SavedRead {
   path: string;
   clone: string | null;
+  /** Only for multi-record files. Older checks name a whole file. */
+  record?: { index: number; fingerprint: string };
 }
 
 export interface ReadCheck {
@@ -92,14 +94,46 @@ export function savedClones(reads: { key: string; manual: boolean }[]): (string 
   });
 }
 
+/** Catch a changed or reordered record without saving its contents. FNV-1a over UTF-16 code units. */
+function recordFingerprint(read: { name: string; sequence: string }): string {
+  const text = JSON.stringify([read.name, read.sequence]);
+  let hash = 0xcbf29ce484222325n;
+  for (let i = 0; i < text.length; i++) hash = BigInt.asUintN(64, (hash ^ BigInt(text.charCodeAt(i))) * 0x100000001b3n);
+  return hash.toString(16).padStart(16, "0");
+}
+
+/** Select all records for a new file or an older check, and only the saved ones for a v2 check. */
+export function fileRecords<T extends { name: string; sequence: string }>(
+  parsed: T[], wanted?: { read: SavedRead; order: number }[]
+) {
+  const records = parsed.map((r, index) => ({
+    ...r,
+    record: parsed.length > 1 ? { index, fingerprint: recordFingerprint(r) } : undefined
+  }));
+  if (!wanted) return records.map(r => ({ ...r, rank: 0, clone: null }));
+  return wanted.flatMap(({ read, order }) => {
+    const id = read.record;
+    if (id && records[id.index]?.record?.fingerprint !== id.fingerprint) {
+      throw new Error("The reads in this file have changed. Add the file again to use them.");
+    }
+    const selected = id ? [records[id.index]] : records;
+    return selected.map(r => ({ ...r, rank: order, clone: read.clone }));
+  });
+}
+
+/** Ask for access and read bytes only once, even when records from different files alternate. */
+export function checkPaths(check: ReadCheck): string[] {
+  return [...new Set(check.reads.map(r => r.path))];
+}
+
 /** A check file's text, saved at `checkPath`. */
 export function checkFileText(checkPath: string, check: ReadCheck): string {
   const dir = folderOf(checkPath);
   const out = {
     strandivo: "read check",
-    version: 1,
+    version: check.reads.some(r => r.record) ? 2 : 1,
     reference: relativePath(dir, check.reference),
-    reads: check.reads.map(r => ({ path: relativePath(dir, r.path), clone: r.clone })),
+    reads: check.reads.map(r => ({ ...r, path: relativePath(dir, r.path) })),
     ...(check.minQuality !== undefined ? { minQuality: check.minQuality } : {}),
     ...(check.trimCutoff !== undefined ? { trimCutoff: check.trimCutoff } : {})
   };
@@ -116,11 +150,20 @@ export function parseCheckFile(text: string, checkPath: string): ReadCheck {
   }
   const o = raw as { strandivo?: unknown; version?: unknown; reference?: unknown; reads?: unknown; minQuality?: unknown; trimCutoff?: unknown };
   if (!o || o.strandivo !== "read check" || typeof o.reference !== "string" || !Array.isArray(o.reads)) throw new Error("It isn't a Strandivo check file.");
-  if (typeof o.version === "number" && o.version > 1) throw new Error("It was saved by a newer version of Strandivo.");
+  if (typeof o.version === "number" && o.version > 2) throw new Error("It was saved by a newer version of Strandivo.");
   const dir = folderOf(checkPath);
   const reads = o.reads.flatMap((r: unknown) => {
-    const x = r as { path?: unknown; clone?: unknown };
-    return typeof x?.path === "string" ? [{ path: resolvePath(dir, x.path), clone: typeof x.clone === "string" ? x.clone : null }] : [];
+    const x = r as Partial<SavedRead>;
+    if (typeof x?.path !== "string") return [];
+    const saved: SavedRead = { path: resolvePath(dir, x.path), clone: typeof x.clone === "string" ? x.clone : null };
+    if (x.record !== undefined) {
+      const id = x.record;
+      if (!id || !Number.isSafeInteger(id.index) || id.index < 0 || typeof id.fingerprint !== "string" || !/^[0-9a-f]{16}$/.test(id.fingerprint)) {
+        throw new Error("This check contains an invalid read identifier.");
+      }
+      saved.record = { index: id.index, fingerprint: id.fingerprint };
+    }
+    return [saved];
   });
   return {
     reference: resolvePath(dir, o.reference),

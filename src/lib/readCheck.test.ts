@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { checkFileText, matchByName, parseCheckFile, relativePath, resolvePath, savedClones } from "./readCheck.ts";
+import { checkFileText, checkPaths, fileRecords, matchByName, parseCheckFile, relativePath, resolvePath, savedClones } from "./readCheck.ts";
 
 test("paths relative to a folder, on macOS, Windows and the web", () => {
   assert.equal(relativePath("/Users/mj/plates/run1", "/Users/mj/plates/run1/A01_M13F.ab1"), "A01_M13F.ab1");
@@ -92,4 +92,18 @@ test("only groups the user made are saved; the rest are guessed again", () => {
     ]),
     [null, null, "#g1", "#g1", "#g2"]
   );
+});
+
+test("a saved record must still have the same position, name and contents", () => {
+  const first = { name: "one", sequence: "AAA" };
+  const second = { name: "two", sequence: "CCC" };
+  const record = fileRecords([first, second])[1].record!;
+  const read = { path: "/many.fa", clone: "#g1", record };
+  const wanted = [{ read, order: 0 }];
+  assert.deepEqual(checkPaths({ reference: "/a.gb", reads: [read, read] }), [read.path]);
+  for (const changed of [[first], [second, first], [first, { ...second, name: "other" }], [first, { ...second, sequence: "CCA" }]]) {
+    assert.throws(() => fileRecords(changed, wanted), /changed/);
+  }
+  const malformed = checkFileText("/x.svcheck", { reference: "/a.gb", reads: [{ ...read, record: { ...record, index: -1 } }] });
+  assert.throws(() => parseCheckFile(malformed, "/x.svcheck"), /invalid read/);
 });

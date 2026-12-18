@@ -725,7 +725,8 @@ async function main(outDir) {
       : null;
     check(
       "Save check… in the folder writes paths relative to it, and a read from elsewhere by name",
-      savedCheck?.reference === "../pUC19.gb" && savedCheck.reads.some(r => r.path === "sage-sample.ab1") && savedCheck.reads.some(r => r.path === "plate-bla.fasta"),
+      savedCheck?.reference === "../pUC19.gb" && savedCheck.version === 2 && savedCheck.reads.some(r => r.path === "sage-sample.ab1") &&
+        savedCheck.reads.filter(r => r.path === "plate-bla.fasta").map(r => r.record?.index).join() === "0,1,2,3,4,5",
       JSON.stringify(savedCheck)
     );
 

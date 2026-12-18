@@ -30,7 +30,7 @@ import {
 import { addRecentFile } from "../recent.ts";
 import { track, trackOnce } from "../usage.ts";
 import { basename, dirname, extension, formatForPath, isTraceFile, joinPath, stripExtension, suggestedSaveName, TEXT_READ_EXTENSIONS, type SaveFormat } from "../lib/files.ts";
-import { CHECK_EXTENSION, checkFileText, matchByName, type ReadCheck } from "../lib/readCheck.ts";
+import { CHECK_EXTENSION, checkFileText, checkPaths, matchByName, type ReadCheck } from "../lib/readCheck.ts";
 import { rememberedReads, rememberReads } from "../readChecks.ts";
 import { rememberedRotation, rememberRotation } from "../mapRotations.ts";
 import { parseComments, type LabFields } from "../lib/labinfo.ts";
@@ -870,7 +870,8 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
       reads.useCheckSettings(c);
       setTab("reads");
     }
-    const locked = await filesNeedingAccess(c.reads.map(r => r.path));
+    const paths = checkPaths(c);
+    const locked = await filesNeedingAccess(paths);
     if (reads.disposed) return;
     if (locked.length) {
       if (!fromCheckFile) waiting = c.reads;
@@ -878,7 +879,7 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
         `Allow browser access to load ${readCount(c.reads.length)} ${fromCheckFile ? "from this check" : "previously aligned to this file"}.`,
         "Allow access",
         async () => {
-          const refused = await requestFileAccess(c.reads.map(r => r.path));
+          const refused = await requestFileAccess(paths);
           if (reads.disposed) return;
           hideReadsOffer();
           waiting = [];
@@ -893,14 +894,12 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
 
   async function addCheckReads(c: ReadCheck, fromCheckFile: boolean, askMissing: boolean) {
     const files: PickedFile[] = [];
-    const clones: (string | null)[] = [];
     const missing: string[] = [];
-    for (const r of c.reads) {
+    for (const path of checkPaths(c)) {
       try {
-        files.push({ name: basename(r.path), path: r.path, bytes: await readFile(r.path) });
-        clones.push(r.clone);
+        files.push({ name: basename(path), path, bytes: await readFile(path) });
       } catch {
-        missing.push(r.path);
+        missing.push(path);
       }
       if (reads.disposed) return;
     }
@@ -923,7 +922,7 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
       const where = fromCheckFile ? "in the check" : "checked against this file before";
       toast(`${missing.length === 1 ? "A read" : `${missing.length} reads`} ${where} couldn't be found (${isDesktop ? "moved or deleted?" : "not chosen, moved or deleted?"}): ${which}`, "error", 9000);
     }
-    if (files.length) await reads.addFiles(files, clones);
+    if (files.length) await reads.addFiles(files, c.reads);
   }
 
   /** Saves the reads, their clones and the quality settings as a check file. */

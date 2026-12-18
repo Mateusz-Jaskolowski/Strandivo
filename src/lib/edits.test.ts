@@ -154,7 +154,7 @@ function randomEdit(r: R, d: SeqData, ids: number[]): { data: SeqData; ids: numb
   const hi = range ? range.end : n - 1;
   const newIds = [...ids.slice(0, lo), ...ids.slice(lo, hi + 1).reverse(), ...ids.slice(hi + 1)];
   for (const a of before) {
-    const inside = !range || partsOf(a).every(p => p.start <= p.end) && a.start <= a.end && a.start >= lo && a.end <= hi;
+    const inside = (lo === 0 && hi === n - 1) || (partsOf(a).every(p => p.start <= p.end) && a.start <= a.end && a.start >= lo && a.end <= hi);
     // Inside: the same bases, read from the other strand. Outside: same place, whatever is there now.
     expected.set(a.id, inside ? partIds(a, ids).flat().reverse() : partsOf(a).flatMap(p => positions(p, n).map(i => newIds[i])));
   }

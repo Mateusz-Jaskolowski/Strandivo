@@ -577,7 +577,7 @@ export function reverseComplementRange(d: SeqData, r: Range | null): SeqData {
   const b = r ? r.end : n - 1;
   if (a > b) return d;
   const m = (p: number) => a + b - p;
-  const inside = (x: Positioned) => (r ? x.start <= x.end && x.start >= a && x.end <= b : true);
+  const inside = (x: Positioned) => !r || rangeWithin(x, r, n);
   const flipStrand = <S extends Strand>(s: S): S => (s === 0 ? s : (-s as S));
   // Parts swap ends and order, so the first part is still the one nearest the start.
   const turn = <T extends Located & { strand: Strand }>(x: T): T => {

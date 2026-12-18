@@ -55,7 +55,7 @@ import { openDigestDialog } from "./digestDialog.ts";
 import { openEnzymeDialog } from "./enzymeDialog.ts";
 import { enzymesText } from "../lib/enzymePick.ts";
 import { deleteSelected, selectedBases } from "../lib/selection.ts";
-import { deleteAtOnce } from "../lib/deletion.ts";
+import { deleteAtOnce, deletedAnnotation } from "../lib/deletion.ts";
 import type { InspectorFold } from "../lib/inspectorFolds.ts";
 import { sectionFolded, setSectionFolded } from "../inspectorFolds.ts";
 
@@ -803,7 +803,7 @@ export class Inspector {
   private removeFeature(f: SeqFeature) {
     const d = this.ctx.store.data;
     this.ctx.store.apply({ ...d, features: d.features.filter(x => x.id !== f.id) }, "Delete feature", { range: { start: f.start, end: f.end } });
-    this.ctx.noteEdit(`Deleted ${f.name} (sequence bases kept).`);
+    this.ctx.noteEdit(deletedAnnotation("feature", f.name));
   }
 
   // ---------- primer ----------
@@ -1133,7 +1133,7 @@ export class Inspector {
           "Delete",
           () => {
             this.ctx.store.apply({ ...d, primers: d.primers.filter(x => x.id !== p.id) }, "Delete primer", { range: { start: p.start, end: p.end } });
-            this.ctx.noteEdit(`Deleted ${p.name}.`);
+            this.ctx.noteEdit(deletedAnnotation("primer", p.name));
           },
           { icon: "trash", danger: true }
         )

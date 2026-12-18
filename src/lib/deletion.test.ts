@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { deleteAtOnce, describeLost, firstDelete, lostWith } from "./deletion.ts";
+import { deleteAtOnce, deletedAnnotation, describeLost, firstDelete, lostWith } from "./deletion.ts";
 import { REGIONS_QUALIFIER, regionsOf } from "./regions.ts";
 import { deleteRange, replaceRange, type SeqData, type SeqFeature, type SeqPrimer } from "./seqdata.ts";
 
@@ -34,6 +34,12 @@ const data: SeqData = {
   sources: []
 };
 
+test("menu and inspector deletion name the annotation without a keyboard prompt", () => {
+  assert.equal(deletedAnnotation("feature", " lac "), "Deleted lac. The bases are still selected.");
+  assert.equal(deletedAnnotation("primer", "  "), "Deleted the primer. The bases are still selected.");
+  assert.equal(deletedAnnotation("feature", ""), "Deleted the feature. The bases are still selected.");
+});
+
 test("the first Delete on a feature deletes the feature and keeps its bases selected", () => {
   const range = { start: 100, end: 129 };
   const step = firstDelete(data, { range, focus: { kind: "feature", id: "pro" } });
@@ -43,7 +49,7 @@ test("the first Delete on a feature deletes the feature and keeps its bases sele
   assert.equal(step.data.primers, data.primers);
   assert.equal(step.label, "Delete feature");
   assert.deepEqual(step.range, range);
-  assert.match(step.message, /^Deleted lac; its bases are still selected\. Press Delete again/);
+  assert.equal(step.message, "Deleted lac. The bases are still selected. Press Delete again to preview the deletion.");
 });
 
 test("the first Delete on a primer deletes the primer and keeps the bases it binds selected", () => {
@@ -53,7 +59,7 @@ test("the first Delete on a primer deletes the primer and keeps the bases it bin
   assert.deepEqual(step.data.primers.map(p => p.id), ["r"]);
   assert.equal(step.data.features, data.features);
   assert.equal(step.label, "Delete primer");
-  assert.match(step.message, /^Deleted F; the bases it binds are still selected/);
+  assert.equal(step.message, "Deleted F. The bases are still selected. Press Delete again to preview the deletion.");
 });
 
 test("the first Delete on a protein region removes only that region from its CDS", () => {
@@ -64,7 +70,7 @@ test("the first Delete on a protein region removes only that region from its CDS
   assert.deepEqual(regionsOf(cds).map(r => r.name), ["TM1"]);
   assert.equal(step.data.features.length, 2);
   assert.equal(step.label, "Remove region");
-  assert.match(step.message, /^Removed TM2 from lacZ/);
+  assert.match(step.message, /^Removed TM2 from lacZ.*preview the deletion/);
 });
 
 test("cut sites and ORFs only become plain bases on the first Delete", () => {
@@ -75,7 +81,7 @@ test("cut sites and ORFs only become plain bases on the first Delete", () => {
     assert.equal(step.data, data, kind);
     assert.equal(step.label, undefined);
     assert.deepEqual(step.range, range);
-    assert.match(step.message, /only their bases can be deleted/);
+    assert.match(step.message, /only their bases can be deleted.*preview the deletion/);
   }
 });
 
@@ -89,7 +95,7 @@ test("Delete deletes bases when nothing was clicked or what was clicked is gone"
 
 test("a nameless feature is still described", () => {
   const d = { ...data, features: [feature("x", " ", 0, 9)] };
-  assert.match(firstDelete(d, { range: { start: 0, end: 9 }, focus: { kind: "feature", id: "x" } })?.message ?? "", /^Deleted the feature;/);
+  assert.match(firstDelete(d, { range: { start: 0, end: 9 }, focus: { kind: "feature", id: "x" } })?.message ?? "", /^Deleted the feature\./);
 });
 
 test("deleting bases reports the features and primers inside them", () => {

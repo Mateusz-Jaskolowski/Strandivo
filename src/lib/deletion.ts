@@ -25,14 +25,19 @@ export interface FirstDelete {
   data: SeqData;
   /** The undo step's name, when the data changes. */
   label?: string;
-  /** Left selected as plain bases, so the next press deletes them. */
+  /** Left selected as plain bases, so the next press previews their deletion. */
   range: Range;
   message: string;
 }
 
-const AGAIN = "Press Delete again to delete them too.";
+const AGAIN = "Press Delete again to preview the deletion.";
 
-/** What the first press of Delete does, or null when it deletes the selected bases. */
+/** Single removals from the inspector, context menu and keyboard keep the bases selected. */
+export function deletedAnnotation(kind: "feature" | "primer", name: string): string {
+  return `Deleted ${name.trim() || "the " + kind}. The bases are still selected.`;
+}
+
+/** What the first press of Delete does, or null when the caller handles the bases. */
 export function firstDelete(d: SeqData, sel: PickedSelection): FirstDelete | null {
   const { range, focus } = sel;
   if (!range || !focus) return null;
@@ -40,7 +45,6 @@ export function firstDelete(d: SeqData, sel: PickedSelection): FirstDelete | nul
     case "feature": {
       const f = d.features.find(x => x.id === focus.id);
       if (!f) return null;
-      const name = f.name.trim() || "the feature";
       if (focus.region !== undefined) {
         const regions = regionsOf(f);
         const r = regions[focus.region];
@@ -50,14 +54,14 @@ export function firstDelete(d: SeqData, sel: PickedSelection): FirstDelete | nul
           data: { ...d, features: d.features.map(x => (x.id === f.id ? { ...x, notes } : x)) },
           label: "Remove region",
           range,
-          message: `Removed ${r.name} from ${name}; its bases are still selected. ${AGAIN}`
+          message: `Removed ${r.name} from ${f.name.trim() || "the feature"}. The bases are still selected. ${AGAIN}`
         };
       }
       return {
         data: { ...d, features: d.features.filter(x => x.id !== f.id) },
         label: "Delete feature",
         range,
-        message: `Deleted ${name}; its bases are still selected. ${AGAIN}`
+        message: `${deletedAnnotation("feature", f.name)} ${AGAIN}`
       };
     }
     case "primer": {
@@ -67,13 +71,13 @@ export function firstDelete(d: SeqData, sel: PickedSelection): FirstDelete | nul
         data: { ...d, primers: d.primers.filter(x => x.id !== p.id) },
         label: "Delete primer",
         range,
-        message: `Deleted ${p.name.trim() || "the primer"}; the bases it binds are still selected. ${AGAIN}`
+        message: `${deletedAnnotation("primer", p.name)} ${AGAIN}`
       };
     }
     case "cutsite":
-      return { data: d, range, message: "Cut sites come from the sequence, so only their bases can be deleted. Press Delete again to delete them." };
+      return { data: d, range, message: `Cut sites come from the sequence, so only their bases can be deleted. ${AGAIN}` };
     case "orf":
-      return { data: d, range, message: "ORFs come from the sequence, so only their bases can be deleted. Press Delete again to delete them." };
+      return { data: d, range, message: `ORFs come from the sequence, so only their bases can be deleted. ${AGAIN}` };
   }
 }
 

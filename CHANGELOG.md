@@ -53,6 +53,8 @@ with Unreleased's notes and leaves them where they are.
   updates all three verification fields in one step.
 - If you edit a file while it’s saving, pressing Save again now saves those edits too.
   Closing the file with Save keeps it open if you make more changes during the save.
+- After you delete a feature or primer with the keyboard, the message now explains
+  that pressing Delete again previews the change to the bases.
 - Click an amino acid and choose Select CDS to select its feature. Delete feature
   is now at the top of the inspector and keeps the sequence intact.
 - When a feature spans the whole plasmid, the inspector now lists features, primers and

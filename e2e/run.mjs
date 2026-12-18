@@ -574,6 +574,10 @@ async function main() {
     const afterCds = await s.exec(`${doc} return { sequence: s.data.sequence, ids: s.data.features.map(f => f.id) };`);
     check("Delete feature removes only that CDS and keeps every base", afterCds.sequence === pickedCds.sequence &&
       JSON.stringify(afterCds.ids) === JSON.stringify(pickedCds.ids.filter(id => id !== pickedCds.id)));
+    check("Inspector deletion keeps Undo without prompting another keypress", await s.waitFor(`
+      Array.from(document.querySelectorAll('.ps-toast:not(.ps-toast-out)')).some(t =>
+        t.querySelector('.ps-toast-text')?.textContent.endsWith("The bases are still selected.") && t.querySelector('.ps-toast-action')?.textContent === "Undo")
+    `, 2000));
     check("Undo restores the deleted CDS", await s.exec(`${doc} s.undo(); return s.data.features.some(f => f.id === arguments[0]);`, pickedCds.id));
     await checkCodonGestures(s, ".sv-seq", "Sequence translation");
     await s.click("//button[contains(@class,'sv-chip')][normalize-space()='Colour amino acids']", "xpath");
@@ -753,7 +757,7 @@ async function main() {
       firstPress.len === beforeDelete.len && !firstPress.features.includes("lacZ-alpha") && firstPress.features.includes("MCS") && firstPress.sel.range?.start === lacZ.start && !firstPress.sel.focus,
       JSON.stringify({ len: firstPress.len, features: firstPress.features, sel: firstPress.sel })
     );
-    check("It says the bases are still selected, with an Undo button", await s.waitFor(toastWith("/lacZ-alpha; its bases are still selected/", ".ps-toast-action"), 2000));
+    check("Keyboard deletion offers Undo and explains that the next press previews deletion", await s.waitFor(toastWith("/lacZ-alpha[.] The bases are still selected[.] Press Delete again to preview the deletion[.]/", ".ps-toast-action"), 2000));
     await s.shot("03-delete-feature");
     await s.press(BACKSPACE);
     await sleep(300);

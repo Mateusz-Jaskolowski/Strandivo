@@ -64,15 +64,12 @@ export function openDigestDialog(ctx: DocContext, enzymes: string[] = []) {
     const lane = lanes[current];
     const members = sourceEnzymes({ ...ctx.options, enzymeSource });
     const { cuts, sites } = reactionCounts(lane.data, [...members, ...lane.enzymes], lane.file.methylation);
-    const q = filter.trim().toLowerCase();
-    // A search by name also finds an enzyme methylation stops cutting, to say so.
-    const names = reactionEnzymes(cuts, members, lane.enzymes, memory.allEnzymes ? Infinity : 3, q, sites);
     const countText = (name: string) => {
       const n = sites.get(name) ?? 0;
       const k = cuts.get(name) ?? 0;
       return n === k ? plural(k, "cut") : cutCountText(n, k);
     };
-    const rows = names.map(name =>
+    const row = (name: string) =>
       h(
         "label",
         { class: "sv-digest-enzyme" },
@@ -89,8 +86,18 @@ export function openDigestDialog(ctx: DocContext, enzymes: string[] = []) {
         }),
         h("span", { class: "sv-digest-enzyme-name" }, name),
         h("span", { class: "sv-dim sv-small" }, countText(name))
-      )
-    );
+      );
+    // Keep the search field and its caret in place while the matches change.
+    const list = h("div", { class: "sv-digest-enzyme-list" });
+    const showMatches = () => {
+      const q = filter.trim().toLowerCase();
+      // A search by name also finds an enzyme methylation stops cutting, to say so.
+      const names = reactionEnzymes(cuts, members, lane.enzymes, memory.allEnzymes ? Infinity : 3, q, sites);
+      if (names.length) list.replaceChildren(...names.map(row));
+      else list.replaceChildren(h("p", { class: "sv-dim sv-small" }, q ? "No matching enzymes." : "None of these enzymes cut."));
+      list.scrollTop = 0;
+    };
+    showMatches();
     return h(
       "div",
       { class: "sv-digest-enzymes" },
@@ -103,7 +110,7 @@ export function openDigestDialog(ctx: DocContext, enzymes: string[] = []) {
         value: filter,
         oninput: (e: Event) => {
           filter = (e.target as HTMLInputElement).value;
-          update();
+          showMatches();
         }
       }),
       h(
@@ -129,7 +136,7 @@ export function openDigestDialog(ctx: DocContext, enzymes: string[] = []) {
           )
         )
       ),
-      h("div", { class: "sv-digest-enzyme-list" }, rows.length ? rows : h("p", { class: "sv-dim sv-small" }, q ? "No matching enzymes." : "None of these enzymes cut."))
+      list
     );
   }
 

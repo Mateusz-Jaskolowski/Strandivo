@@ -2189,6 +2189,23 @@ async function main() {
     check("The GC button hides it again", await s.waitFor("!document.querySelector('.sv-seq .sv-gc') && !document.querySelector('.sv-strip-gc')", 3000));
     await s.exec("window.__strandivo.command('digest')");
     check("Digest opens a dialog", await s.waitFor("document.querySelector('.sv-dialog .sv-digest .sv-gel')", 5000));
+    await s.click('.sv-dialog input[aria-label="Filter enzymes"]');
+    await s.press("e");
+    await s.waitFor("!document.querySelector('.sv-dialog input[data-enzyme=HindIII]')", 3000);
+    await s.press("o");
+    await s.press(ARROW_LEFT);
+    await s.press("c");
+    const filterState = await s.execAsync(`
+      const done = arguments[arguments.length - 1];
+      requestAnimationFrame(() => {
+        const input = document.querySelector('.sv-dialog input[aria-label="Filter enzymes"]');
+        done({ focused: input === document.activeElement, value: input.value, caret: input.selectionStart,
+          match: !!document.querySelector('.sv-dialog input[data-enzyme=EcoRI]') });
+      });`);
+    check("Typing and editing the Digest filter keeps the caret between letters", filterState.focused && filterState.value === "eco" && filterState.caret === 2 && filterState.match, JSON.stringify(filterState));
+    await s.press("a", [CTRL]);
+    await s.press(BACKSPACE);
+    check("Clearing the filter brings back the other enzymes", await s.waitFor("document.querySelector('.sv-dialog input[data-enzyme=HindIII]')", 3000));
     await s.click(".sv-dialog input[data-enzyme='EcoRI']");
     await s.waitFor("document.querySelectorAll('.sv-dialog .sv-digest-row').length === 1", 3000);
     await s.click(".sv-dialog input[data-enzyme='HindIII']");

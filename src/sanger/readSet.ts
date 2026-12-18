@@ -92,6 +92,7 @@ export class ReadSet {
   private closed = false;
   private consequences = new Map<Difference, Consequence[]>();
   private peakCache = new WeakMap<CloneResult, ClonePeaks>();
+  failure: string | null = null;
   private runningVersion: string | null = null;
   private alignedVersion: string | null = null;
   private nextId = 1;
@@ -178,7 +179,7 @@ export class ReadSet {
     // Names read together show which parts vary, so guess again with every name.
     const guesses = guessClones(this.reads.map(r => r.name));
     this.reads = this.reads.map((r, i) => ({ ...r, guess: guesses[i] }));
-    await this.run();
+    await this.regrouped();
   }
 
   /** The reads opened from files and how they are grouped, to remember or save as a check. */
@@ -253,7 +254,7 @@ export class ReadSet {
   /** Moves a read into another clone (by key), or into one of its own; aligns again. */
   moveRead(index: number, key: string | null) {
     this.reads = this.reads.map((r, i) => (i === index ? { ...r, clone: key ?? this.ownKey() } : r));
-    this.regrouped();
+    void this.regrouped();
   }
 
   /** Carries out a drop in the list. Only a change of clone needs aligning again. */
@@ -264,7 +265,7 @@ export class ReadSet {
       const clone = !moved?.ids.includes(r.id) ? r.clone : (moved.key ?? this.ownKey());
       return { ...r, clone, rank: rank.get(r.id) ?? r.rank };
     });
-    if (moved) this.regrouped();
+    if (moved) void this.regrouped();
     else {
       this.sortClones();
       this.emit();
@@ -288,21 +289,21 @@ export class ReadSet {
   /** Makes each read of a clone a clone of its own; aligns again. */
   splitClone(key: string) {
     this.reads = this.reads.map(r => (this.cloneKey(r) === key ? { ...r, clone: `#${r.id}` } : r));
-    this.regrouped();
+    void this.regrouped();
   }
 
   private regrouped() {
-    // Clone results hold read indices for the old grouping: drop them until aligned again.
-    this.clones = [];
-    this.emit();
-    void this.run();
+    // Read indices and clone membership must describe the same run.
+    this.discardResults();
+    if (this.running) this.emit();
+    return this.run();
   }
 
   /** Puts exactly these reads (by id) in a clone of their own; aligns again. */
   groupReads(ids: string[]) {
     const key = `#group${this.nextId++}`;
     this.reads = this.reads.map(r => (ids.includes(r.id) ? { ...r, clone: key } : r));
-    this.regrouped();
+    void this.regrouped();
   }
 
   remove(index: number) {
@@ -311,12 +312,8 @@ export class ReadSet {
 
   /** Removes reads (by id) in one go, so they are aligned again only once. */
   removeReads(ids: string[]) {
-    const kept = this.reads.map(r => !ids.includes(r.id));
-    // New arrays, so views see that the results changed.
-    this.reads = this.reads.filter((_, i) => kept[i]);
-    this.results = this.results.filter((_, i) => kept[i]);
-    // Their clones lose reads and indices shift: work the clones out again.
-    this.regrouped();
+    this.reads = this.reads.filter(r => !ids.includes(r.id));
+    void this.regrouped();
   }
 
   private discardResults() {
@@ -324,6 +321,7 @@ export class ReadSet {
     this.clones = [];
     this.consequences.clear();
     this.alignedVersion = null;
+    this.failure = null;
   }
 
   clear() {
@@ -355,7 +353,7 @@ export class ReadSet {
 
   /** Re-aligns if the sequence was edited since the last run. */
   async refreshIfStale() {
-    if (this.stale && this.runningVersion !== this.reference().version) await this.run();
+    if (!this.failure && this.stale && this.runningVersion !== this.reference().version) await this.run();
   }
 
   private input(r: LoadedRead): AlignReadInput {
@@ -389,9 +387,12 @@ export class ReadSet {
       return;
     }
     if (!ref.sequence.length) {
-      toast("This document has no sequence to align to.", "error");
+      this.discardResults();
+      this.failure = "This document has no sequence to align to.";
+      this.emit();
       return;
     }
+    this.failure = null;
     this.runningVersion = ref.version;
     const superseded = () => this.closed || this.again || !this.count || ref.version !== this.reference().version;
     this.emit();
@@ -435,7 +436,8 @@ export class ReadSet {
       }
     } catch (e) {
       if (superseded()) return;
-      toast(`Alignment failed: ${e instanceof Error ? e.message : e}`, "error", 8000);
+      this.discardResults();
+      this.failure = `Alignment failed: ${e instanceof Error ? e.message : e}`;
     } finally {
       this.runningVersion = null;
       if (this.again && !this.closed) await this.run();
@@ -449,6 +451,7 @@ export class ReadSet {
 
   /** Reads that didn't align, and clones with confident differences or reads that disagree. */
   attention(): number {
+    if (this.failure) return this.count;
     const unaligned = this.results.filter(r => r.status !== "aligned").length;
     return unaligned + this.clones.filter(c => c.conflicts.length || c.differences.some(d => d.confident)).length;
   }

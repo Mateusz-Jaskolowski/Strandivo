@@ -160,3 +160,48 @@ test("a hidden reference edit clears summaries immediately and waits for Reads t
   assert.deepEqual(reads.summary()?.readNames, ["ACTT"]);
   assert.equal(calls, 2);
 });
+
+test("a failed regroup keeps the new group for retry but none of the old results", async t => {
+  const reads = new ReadSet(reference);
+  let fail = false;
+  mockAlignment(t, async () => {
+    if (fail) throw new Error("Interrupted");
+    const { reads: [read], clones: [clone] } = alignedTo("one");
+    return {
+      reads: [read, { ...read, name: "two" }],
+      clones: reads.groups().map(group => ({ ...clone, ...group }))
+    };
+  });
+  await reads.addFiles([{ ...file, bytes: new TextEncoder().encode(">one\nAAA\n>two\nCCC\n") }]);
+  assert.equal(reads.summary()?.aligned, 2);
+  fail = true;
+  const failed = new Promise<void>(resolve => {
+    const off = reads.onChange(() => {
+      if (!reads.running && reads.failure) {
+        off();
+        resolve();
+      }
+    });
+  });
+  reads.groupReads(reads.reads.map(r => r.id));
+  assert.equal(reads.summary(), null);
+  await failed;
+  const grouped = reads.saved();
+  assert.equal(reads.clones.length, 0);
+  assert.equal(reads.results.length, 0);
+  assert.equal(reads.failure, "Alignment failed: Interrupted");
+  assert.ok(reads.attention());
+  fail = false;
+  await reads.refreshIfStale();
+  assert.ok(reads.failure, "the error stays until the user retries");
+  await reads.run();
+  assert.equal(reads.failure, null);
+  assert.deepEqual(reads.saved(), grouped);
+  assert.deepEqual(reads.clones.map(c => c.reads), [[0, 1]]);
+  assert.equal(reads.summary()?.aligned, 2);
+  fail = true;
+  await reads.run();
+  assert.equal(reads.summary(), null);
+  reads.clear();
+  assert.equal(reads.failure, null);
+});

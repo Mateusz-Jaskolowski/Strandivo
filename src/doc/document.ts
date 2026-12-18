@@ -540,7 +540,7 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
           const effect = x.consequences.map(c => (c.severity === "noncoding" ? c.label : `${c.label} in ${c.feature.name || "feature"}`)).join("; ");
           return `${describeDifference(x.seen[0].diff, n)}${effect ? `: ${effect}` : ""}`;
         });
-      const unavailable = reads.running ? "Aligning…" : reads.stale ? "Open Reads to align against this sequence." : undefined;
+      const unavailable = reads.failure ?? (reads.running ? "Aligning…" : reads.stale ? "Open Reads to align against this sequence." : undefined);
       return { unavailable, reads: reads.count, aligned: reads.aligned().length, covered: cov?.covered ?? 0, total: n, differences };
     }
   });

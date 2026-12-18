@@ -30,6 +30,8 @@ with Unreleased's notes and leaves them where they are.
 - When a feature spans the whole plasmid, the inspector now lists features, primers and
   cut sites that cross its starting point. Deleting the whole plasmid now warns that
   features crossing the origin will be removed.
+- Closing a file while reads are loading or aligning stops late errors and keeps the
+  old tab from overwriting the reads remembered for a reopened file.
 
 ## 0.6.0
 

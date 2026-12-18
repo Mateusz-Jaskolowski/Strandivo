@@ -56,6 +56,33 @@ export interface ToastHandle {
 }
 
 let toastHost: HTMLElement | null = null;
+let toastLayout: ResizeObserver | undefined;
+
+/** Keep the stack in its usual corner unless it would cover the front dialog's buttons. */
+export function positionToasts() {
+  const host = toastHost;
+  if (!host) return;
+  toastLayout?.disconnect();
+  const dialog = Array.from(document.querySelectorAll<HTMLElement>(".sv-dialog-overlay > .sv-dialog")).at(-1);
+  const footer = dialog?.querySelector<HTMLElement>(".sv-dialog-foot");
+  if (!dialog || !footer) {
+    host.style.bottom = "";
+    return;
+  }
+  const place = () => {
+    const bar = footer.getBoundingClientRect();
+    const stack = host.getBoundingClientRect();
+    // Measure from the normal position even when a previous message moved the stack.
+    const bottom = window.innerHeight - 16;
+    const overlaps = bar.height && stack.left < bar.right && bottom > bar.top && bottom - stack.height < bar.bottom;
+    host.style.bottom = overlaps ? `${window.innerHeight - bar.top + 8}px` : "";
+  };
+  // The footer can wrap, the body can grow, and resizing the window moves the overlay's padding.
+  toastLayout = new ResizeObserver(place);
+  for (const el of [host, footer, dialog, dialog.parentElement!]) toastLayout.observe(el);
+  place();
+}
+
 /** More would cover the window; the oldest goes first. */
 const MAX_TOASTS = 3;
 
@@ -69,6 +96,7 @@ export function toast(message: string, kind: "info" | "success" | "error" = "inf
   if (!toastHost) {
     toastHost = h("div", { class: "ps-toasts" });
     document.body.appendChild(toastHost);
+    positionToasts();
   }
   const host = toastHost;
   const showing = () => Array.from(host.querySelectorAll<HTMLElement>(".ps-toast:not(.ps-toast-out)"));

@@ -3,7 +3,7 @@
 
 // In-window modal dialog with any number of buttons (native dialogs only offer two).
 
-import { h } from "./dom.ts";
+import { h, positionToasts } from "./dom.ts";
 
 export interface ModalButton<T> {
   label: string;
@@ -118,6 +118,7 @@ export function openDialog(o: DialogOptions): Dialog {
     leave(layer);
     document.removeEventListener("keydown", onKey, true);
     overlay.remove();
+    positionToasts();
     o.onClose?.();
     if (before?.isConnected) before.focus();
   };
@@ -146,6 +147,7 @@ export function openDialog(o: DialogOptions): Dialog {
   });
   const overlay = h("div", { class: "sv-dialog-overlay" }, el);
   document.body.appendChild(overlay);
+  positionToasts();
   document.addEventListener("keydown", onKey, true);
   requestAnimationFrame(() => {
     if (closed) return;

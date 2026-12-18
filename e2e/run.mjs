@@ -1400,10 +1400,22 @@ async function main() {
       pdfFailedToasts.includes("Couldn't save the PDF: Disk full. Try Print… or Save HTML… instead.") && pdfFailed.title === appTitle && pdfFailed.enabled && pdfFailed.mirrors === 1,
       JSON.stringify({ pdfFailed, pdfFailedToasts })
     );
-    await s.exec("delete window.__strandivoSavePdf; delete window.__strandivoSavePath; delete window.__e2ePdfCalls; delete window.__e2eAsked; delete window.__e2eLatePrint; document.querySelectorAll('.ps-toast-close').forEach(b => b.click());");
+    await s.exec("delete window.__strandivoSavePdf; delete window.__strandivoSavePath; delete window.__e2ePdfCalls; delete window.__e2eAsked; delete window.__e2eLatePrint;");
+    const footerClear = `(() => {
+      const bar = Array.from(document.querySelectorAll('.sv-dialog-foot')).at(-1).getBoundingClientRect();
+      const error = Array.from(document.querySelectorAll('.ps-toast-error:not(.ps-toast-out)')).find(t => t.textContent.includes('Disk full'));
+      if (!error) return false;
+      const stack = error.parentElement.getBoundingClientRect();
+      const close = error.querySelector('.ps-toast-close').getBoundingClientRect();
+      return close.top >= 0 && close.bottom <= innerHeight &&
+        (stack.bottom <= bar.top || stack.top >= bar.bottom || stack.left >= bar.right);
+    })()`;
+    check("The PDF error leaves the preview buttons clear", await s.waitFor(footerClear, 2000));
     await s.shot("04-pcr-print-preview");
     await s.click("button[data-focus='plan-cancel']");
     await s.waitFor("document.querySelectorAll('.sv-dialog').length === 1", 3000);
+    check("The error moves clear of the underlying dialog's footer too", await s.waitFor(footerClear, 2000));
+    await s.exec("document.querySelectorAll('.ps-toast-close').forEach(b => b.click());");
     const afterCancelSnap = await s.exec(`${doc} return { seqLen: s.data.sequence.length, primers: s.data.primers.length, dirty: s.dirty, settings: localStorage.getItem('strandivo.settings'), mirror: !!document.querySelector('.sv-print-sheet'), printing: document.body.classList.contains('sv-printing') || document.documentElement.classList.contains('sv-printing'), title: document.title, editedTemp: document.querySelector('[data-focus="program-1:1:temp"]')?.value };`);
     check(
       "Cancelling the print preview cleans up and leaves the PCR dialog, document and settings unchanged",

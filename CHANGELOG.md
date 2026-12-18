@@ -37,6 +37,8 @@ with Unreleased's notes and leaves them where they are.
   setting from the Info and Reads tabs open the tab that has it.
 - When the reference is longer than 250,000 bases, an insertion or deletion
   no longer shifts the peaks used to check for mixed clones.
+- Error messages and other notices move out of the way of the buttons at the bottom
+  of a dialog.
 - In the Digest dialog, the cursor stays where you type when you search for an enzyme.
 - Home retries files it couldn’t read the next time it refreshes. If a folder is
   unavailable, its last file list stays visible and is marked as cached.

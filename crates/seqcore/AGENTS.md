@@ -19,6 +19,9 @@ and CI checks that they exist.
   from there, not from the file's first base. A long read's indel of one or two bases in a
   run of five or more of one base (`in_homopolymer`) is never confident, unless a Sanger
   read shows it too. That run length is a guess until real reads are in `testdata/`.
+  A required gap over the matrix budget is exact if one side is empty or both
+  sides are identical. Otherwise the read is `unresolved` and contributes no
+  calls to consensus. Optional extensions can still stop at the last seed.
 - **Feature detection** (`crates/seqcore/src/annotate.rs`) is not the Sanger path with a
   different input, and must not be built from its pieces. A read has one position; a part
   may have several, so every window above the threshold is returned and the index keeps

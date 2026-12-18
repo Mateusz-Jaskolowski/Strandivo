@@ -10,7 +10,7 @@
 //! same road, aligned along a chain of seeds instead of with a full table.
 
 use crate::abif::estimate_qualities;
-use crate::align::{along_chain, anchored_align, local_align, longest_chain, pair_score, seeds, unique_kmers, Ends, KmerIndex, LocalAlignment, Op, Scoring};
+use crate::align::{along_chain, anchored_align, local_align, longest_chain, pair_score, seeds, unique_kmers, Ends, GapTooLarge, KmerIndex, LocalAlignment, Op, Scoring};
 use crate::dna::{is_acgt, normalize, reverse_complement};
 use crate::trim::mott;
 
@@ -101,6 +101,8 @@ pub enum Status {
     Aligned,
     /// No convincing match on the reference.
     NoMatch,
+    /// A required stretch exceeded the alignment budget.
+    Unresolved,
     /// Too little good-quality sequence after trimming.
     LowQuality,
 }
@@ -310,7 +312,7 @@ impl Reference {
     /// Places a long read: on each strand, a chain of seeds that occur once in the
     /// reference. A read that goes all the way round is turned so the chain starts at the
     /// origin, which also joins its two ends; anything else keeps its ends free.
-    fn align_long(&self, bases: &[u8], quals: &[u8], k: usize, sc: &Scoring) -> Option<LongAlignment> {
+    fn align_long(&self, bases: &[u8], quals: &[u8], k: usize, sc: &Scoring) -> Result<Option<LongAlignment>, GapTooLarge> {
         let n = self.seq.len();
         let masked = &self.text[..n];
         let unique = unique_kmers(masked, k);
@@ -329,9 +331,9 @@ impl Reference {
                 best = Some((strand, read, found, chain));
             }
         }
-        let (strand, read, found, chain) = best?;
+        let Some((strand, read, found, chain)) = best else { return Ok(None) };
         if chain.len() < MIN_CHAIN {
-            return None;
+            return Ok(None);
         }
         let quals: Vec<u8> = match strand {
             Strand::Forward => quals.to_vec(),
@@ -351,13 +353,13 @@ impl Reference {
             let mut turned: Vec<(usize, usize)> = found.iter().map(|&(j, p)| ((j + m - start) % m, p)).collect();
             turned.sort_unstable();
             let chain = longest_chain(&turned);
-            let first = *chain.first()?;
+            let Some(&first) = chain.first() else { return Ok(None) };
             let round = |s: usize| -> Vec<u8> { read[s..].iter().chain(&read[..s]).copied().collect() };
             let rotated = round(start);
-            let mut ops = anchored_align(&masked[..first.1], &rotated[..first.0], sc, Ends::Global);
-            let (along, end) = along_chain(masked, &rotated, &chain, k, sc);
+            let mut ops = anchored_align(&masked[..first.1], &rotated[..first.0], sc, Ends::Global)?;
+            let (along, end) = along_chain(masked, &rotated, &chain, k, sc)?;
             ops.extend(along);
-            ops.extend(anchored_align(&masked[end.1..], &rotated[end.0..], sc, Ends::Global));
+            ops.extend(anchored_align(&masked[end.1..], &rotated[end.0..], sc, Ends::Global)?);
             // Bases past the last reference base come before the first: it is a circle.
             let tail = ops.iter().rev().take_while(|&&op| op == Op::Ins).count();
             ops.rotate_right(tail);
@@ -376,29 +378,29 @@ impl Reference {
                 shift_insertions_into_variable(&mut a, masked, &rotated, &variable, sc);
             }
             let quals = if quals.is_empty() { quals } else { quals[start..].iter().chain(&quals[..start]).copied().collect() };
-            return Some(LongAlignment {
+            return Ok(Some(LongAlignment {
                 strand,
                 read: rotated,
                 quals,
                 aln: a,
                 whole: true,
-            });
+            }));
         }
         // Part of the reference: positions as the chain has them, its ends extended as far
         // as they match. The sequence repeats, for a read that crosses the origin.
         let turns = if self.circular { chain[chain.len() - 1].1 / n + 2 } else { 1 };
         let text = masked.repeat(turns);
         let first = chain[0];
-        let (along, end) = along_chain(&text, &read, &chain, k, sc);
+        let (along, end) = along_chain(&text, &read, &chain, k, sc)?;
         let pad = |stub: usize| stub + stub / 5 + 60;
         let left_ref: Vec<u8> = text[first.1.saturating_sub(pad(first.0))..first.1].iter().rev().copied().collect();
         let left_read: Vec<u8> = read[..first.0].iter().rev().copied().collect();
-        let mut ops = anchored_align(&left_ref, &left_read, sc, Ends::Extend);
+        let mut ops = anchored_align(&left_ref, &left_read, sc, Ends::Extend)?;
         ops.reverse();
         let (left_ref_bases, left_read_bases) = spans(&ops);
         ops.extend(along);
         let right = (end.1 + pad(read.len() - end.0)).min(text.len());
-        ops.extend(anchored_align(&text[end.1..right], &read[end.0..], sc, Ends::Extend));
+        ops.extend(anchored_align(&text[end.1..right], &read[end.0..], sc, Ends::Extend)?);
         let (ref_bases, read_bases) = spans(&ops);
         let mut a = LocalAlignment {
             score: 0,
@@ -412,13 +414,13 @@ impl Reference {
         if !self.variable.is_empty() {
             shift_insertions_into_variable(&mut a, &text, &read, &variable, sc);
         }
-        Some(LongAlignment {
+        Ok(Some(LongAlignment {
             strand,
             read,
             quals,
             aln: a,
             whole: false,
-        })
+        }))
     }
 }
 
@@ -602,8 +604,14 @@ pub fn align_read(reference: &Reference, read: &ReadInput, params: &Params) -> R
 
     let mut whole_plasmid = false;
     let (strand, read_off, text_off, aln, oriented, oriented_quals) = if long {
-        let Some(l) = reference.align_long(&bases, &quals, params.kmer, &params.scoring) else {
-            return ReadResult::failed(&read.name, Status::NoMatch, len, trim, "No match found on the reference.");
+        let l = match reference.align_long(&bases, &quals, params.kmer, &params.scoring) {
+            Ok(Some(l)) => l,
+            Ok(None) => return ReadResult::failed(&read.name, Status::NoMatch, len, trim, "No match found on the reference."),
+            Err(GapTooLarge) => {
+                let mut failed = ReadResult::failed(&read.name, Status::Unresolved, len, trim, "A stretch was too large to align. This read was left out of the consensus.");
+                failed.long_read = true;
+                return failed;
+            }
         };
         whole_plasmid = l.whole;
         (l.strand, 0, 0, l.aln, l.read, l.quals)
@@ -1201,6 +1209,26 @@ mod tests {
             b'C'
         } else {
             b'A'
+        }
+    }
+
+    #[test]
+    fn oversized_gaps_never_create_read_or_consensus_changes() {
+        let left = random_seq(30_000, 41);
+        let right = random_seq(30_000, 42);
+        let reference = format!("{left}{}{right}", "C".repeat(8100));
+        let other = format!("{left}{}{right}", "G".repeat(8100));
+        for circular in [false, true] {
+            let params = Params { circular, build_display: false, ..Default::default() };
+            let results = align_reads(&reference, &[read("same", &reference), read("unknown", &other)], &params);
+            assert_eq!(results[0].status, Status::Aligned);
+            assert_eq!(results[0].matches, reference.len());
+            assert_eq!(results[1].status, Status::Unresolved);
+            assert!(results[1].calls.is_empty() && results[1].segments.is_empty());
+            assert!(results.iter().all(|r| r.differences.is_empty()));
+            let clones = crate::consensus::build_clones(&reference, &[None, None], &results, &params);
+            assert!(!clones[0].pieces.is_empty() && clones[1].pieces.is_empty());
+            assert!(clones.iter().all(|c| c.differences.is_empty()));
         }
     }
 

@@ -266,6 +266,7 @@ pub fn align(req: AlignRequest) -> AlignResponse {
             status: match r.status {
                 Status::Aligned => "aligned",
                 Status::NoMatch => "noMatch",
+                Status::Unresolved => "unresolved",
                 Status::LowQuality => "lowQuality",
             },
             message: r.message,

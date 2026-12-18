@@ -3500,6 +3500,29 @@ async function main() {
       await s.waitFor("!window.__strandivo.tabs().includes('pUC19-annotated.gb')", 5000);
     } else check("The parent opens for the whole-plasmid read", false);
 
+    // A required stretch larger than the alignment budget must not look like a pair of changes.
+    {
+      const dir = mkdtempSync(path.join(tmpdir(), "strandivo-gap-"));
+      const ref = path.join(dir, "gap-reference.fasta");
+      const read = path.join(dir, "gap-read.fasta");
+      let seed = 12345;
+      const flank = () => Array.from({ length: 1200 }, () => "ACGT"[(seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 30]).join("");
+      const left = flank(), right = flank();
+      writeFileSync(ref, ">reference\n" + left + "C".repeat(8100) + right + "\n");
+      writeFileSync(read, ">unresolved\n" + left + "G".repeat(8100) + right + "\n");
+      await s.execAsync("const done = arguments[arguments.length - 1]; window.__TAURI_INTERNALS__.invoke('open_files', { paths: [arguments[0]] }).then(() => done(true), e => done(String(e)));", ref);
+      const opened = await s.waitFor("window.__strandivo.tabs()[window.__strandivo.activeTab()] === 'gap-reference.fasta' && window.__strandivo.store", 20000);
+      check("The large gap example opens", opened);
+      if (opened) {
+        await s.execAsync("const done = arguments[arguments.length - 1]; window.__strandivo.addReadPaths([arguments[0]]).then(() => done(true), e => done(String(e)));", read);
+        await s.exec('window.__strandivo.setView("reads")');
+        check("An unresolved stretch explains why the read was left out of the consensus", await s.waitFor(
+          "Array.from(document.querySelectorAll('.sv-read-card')).some(c => /too large to align/.test(c.textContent) && /Alignment incomplete/.test(c.textContent) && !/No differences/.test(c.textContent))", 10000));
+        await s.exec("window.__strandivo.closeTab()");
+        await s.waitFor("!window.__strandivo.tabs().includes('gap-reference.fasta')", 5000);
+      }
+    }
+
     // --- updates: a made-up version through the hook, so CI never asks the update server ---
     await s.exec(`window.__e2eUpdate = { restarts: 0, notesFor: [] };
       window.__strandivoUpdate = {

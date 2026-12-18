@@ -223,21 +223,28 @@ pub enum Ends {
     Extend,
 }
 
-/// Aligns `read` to `reference` from the start of both, with affine gaps. Long reads use
-/// this between seeds, where both ends are known. Too large a stretch for that (a part
-/// replaced by something else) comes back as bases deleted and bases inserted, or as
-/// nothing with [`Ends::Extend`].
-pub fn anchored_align(reference: &[u8], read: &[u8], sc: &Scoring, ends: Ends) -> Vec<Op> {
+/// An internal stretch couldn't be aligned within the memory budget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GapTooLarge;
+
+/// Aligns from the start of both inputs. An optional extension can stop at its
+/// seed, but a required gap must never be guessed from the lengths alone.
+pub fn anchored_align(reference: &[u8], read: &[u8], sc: &Scoring, ends: Ends) -> Result<Vec<Op>, GapTooLarge> {
     let n = reference.len();
     let m = read.len();
-    let pure_gap = n == 0 || m == 0;
-    if pure_gap || (n + 1).saturating_mul(m + 1) > MAX_ANCHORED_CELLS {
-        if ends == Ends::Extend {
-            return Vec::new();
-        }
-        let mut ops = vec![Op::Del; n];
-        ops.extend(std::iter::repeat(Op::Ins).take(m));
-        return ops;
+    if n == 0 || m == 0 {
+        return Ok(match ends {
+            Ends::Extend => Vec::new(),
+            Ends::Global if n == 0 => vec![Op::Ins; m],
+            Ends::Global => vec![Op::Del; n],
+        });
+    }
+    if (n + 1).saturating_mul(m + 1) > MAX_ANCHORED_CELLS {
+        return match ends {
+            Ends::Extend => Ok(Vec::new()),
+            Ends::Global if reference == read => Ok(vec![Op::Pair; n]),
+            Ends::Global => Err(GapTooLarge),
+        };
     }
     let width = m + 1;
     // Traceback as in `local_align`, but H never starts afresh, so 0 is not used.
@@ -326,7 +333,7 @@ pub fn anchored_align(reference: &[u8], read: &[u8], sc: &Scoring, ends: Ends) -
         }
     }
     ops.reverse();
-    ops
+    Ok(ops)
 }
 
 /// Each k-mer that occurs once in `text` and where it is; repeats can't place a read.
@@ -379,14 +386,14 @@ pub fn longest_chain(seeds: &[(usize, usize)]) -> Vec<(usize, usize)> {
 /// The alignment from a chain's first seed to the end of its last: pairs along the seeds,
 /// and only the gaps between them filled in, so a whole plasmid takes little memory.
 /// Also gives where it ends, as (read position, text position).
-pub fn along_chain(text: &[u8], read: &[u8], chain: &[(usize, usize)], k: usize, sc: &Scoring) -> (Vec<Op>, (usize, usize)) {
+pub fn along_chain(text: &[u8], read: &[u8], chain: &[(usize, usize)], k: usize, sc: &Scoring) -> Result<(Vec<Op>, (usize, usize)), GapTooLarge> {
     let Some(&(mut j, mut p)) = chain.first() else {
-        return (Vec::new(), (0, 0));
+        return Ok((Vec::new(), (0, 0)));
     };
     let mut ops = Vec::with_capacity(read.len() + read.len() / 8);
     for &(sj, sp) in chain {
         if sj >= j && sp >= p {
-            ops.extend(anchored_align(&text[p..sp], &read[j..sj], sc, Ends::Global));
+            ops.extend(anchored_align(&text[p..sp], &read[j..sj], sc, Ends::Global)?);
             ops.extend(std::iter::repeat(Op::Pair).take(k));
             (j, p) = (sj + k, sp + k);
         } else if sj as i64 - sp as i64 == j as i64 - p as i64 && sj + k > j {
@@ -396,7 +403,7 @@ pub fn along_chain(text: &[u8], read: &[u8], chain: &[(usize, usize)], k: usize,
             (j, p) = (j + more, p + more);
         }
     }
-    (ops, (j, p))
+    Ok((ops, (j, p)))
 }
 
 /// Sorted k-mer index of a reference text, used to find where a read probably maps.
@@ -558,18 +565,18 @@ mod tests {
 
     #[test]
     fn a_stretch_between_seeds_is_used_up() {
-        let ops = ops_string(&anchored_align(b"ACGTTGCA", b"ACGGCA", &Scoring::default(), Ends::Global));
+        let ops = ops_string(&anchored_align(b"ACGTTGCA", b"ACGGCA", &Scoring::default(), Ends::Global).unwrap());
         assert_eq!(ops.chars().filter(|&c| c != 'I').count(), 8);
         assert_eq!(ops.chars().filter(|&c| c != 'D').count(), 6);
         // An empty side is all gap.
-        assert_eq!(ops_string(&anchored_align(b"", b"ACG", &Scoring::default(), Ends::Global)), "III");
-        assert_eq!(ops_string(&anchored_align(b"ACG", b"", &Scoring::default(), Ends::Global)), "DDD");
+        assert_eq!(ops_string(&anchored_align(b"", b"ACG", &Scoring::default(), Ends::Global).unwrap()), "III");
+        assert_eq!(ops_string(&anchored_align(b"ACG", b"", &Scoring::default(), Ends::Global).unwrap()), "DDD");
     }
 
     #[test]
     fn extending_stops_where_the_match_does() {
         let reference = b"ACGTACGGTTCAGGATCCAA";
-        let ops = anchored_align(reference, b"ACGTACGGTTTTTTTTTTTTTT", &Scoring::default(), Ends::Extend);
+        let ops = anchored_align(reference, b"ACGTACGGTTTTTTTTTTTTTT", &Scoring::default(), Ends::Extend).unwrap();
         assert_eq!(ops_string(&ops), "PPPPPPPPPP".replace('P', &ops_string(&[Op::Pair])));
     }
 

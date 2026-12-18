@@ -51,7 +51,7 @@ export type VariableDesign =
   | { kind: "alternatives"; options: { name: string; bases: string }[]; protein?: boolean; exact?: boolean };
 
 export type Strand = "forward" | "reverse";
-export type ReadStatus = "aligned" | "noMatch" | "lowQuality";
+export type ReadStatus = "aligned" | "noMatch" | "unresolved" | "lowQuality";
 export type DiffKind = "substitution" | "insertion" | "deletion";
 
 export interface Difference {

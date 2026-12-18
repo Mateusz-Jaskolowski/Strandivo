@@ -745,6 +745,7 @@ export class ReadsView {
   }
 
   private status(res: ReadResult): { text: string; cls: string; icon: "okCircle" | "warn" | "x" } {
+    if (res.status === "unresolved") return { text: "Alignment incomplete", cls: "sv-text-warn", icon: "warn" };
     if (res.status === "noMatch") return { text: `No match in ${this.ctx.store.data.name || "this sequence"}`, cls: "sv-text-warn", icon: "x" };
     if (res.status === "lowQuality") return { text: "Too few good bases", cls: "sv-text-warn", icon: "x" };
     const confident = res.differences.filter(d => d.confident).length;

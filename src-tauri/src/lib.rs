@@ -530,14 +530,14 @@ struct ListedFile {
     modified: f64,
 }
 
-fn collect_sequence_files(dir: &Path, depth: usize, out: &mut Vec<ListedFile>) {
+fn collect_sequence_files(dir: &Path, depth: usize, out: &mut Vec<ListedFile>) -> std::io::Result<()> {
     if depth > MAX_DEPTH {
-        return;
+        return Ok(());
     }
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
         if out.len() >= MAX_LISTED {
-            return;
+            return Ok(());
         }
         if entry.file_name().to_string_lossy().starts_with('.') {
             continue;
@@ -546,7 +546,8 @@ fn collect_sequence_files(dir: &Path, depth: usize, out: &mut Vec<ListedFile>) {
         let Ok(meta) = entry.metadata() else { continue };
         let path = entry.path();
         if meta.is_dir() {
-            collect_sequence_files(&path, depth + 1, out);
+            // An inaccessible subfolder should not hide its readable siblings.
+            let _ = collect_sequence_files(&path, depth + 1, out);
         } else if meta.is_file() {
             let ext = path
                 .extension()
@@ -563,6 +564,7 @@ fn collect_sequence_files(dir: &Path, depth: usize, out: &mut Vec<ListedFile>) {
             }
         }
     }
+    Ok(())
 }
 
 /// Sequence files in a library folder and its subfolders.
@@ -574,7 +576,8 @@ async fn list_sequence_files(folder: String) -> Result<Vec<ListedFile>, String> 
             return Err(format!("{folder} is not a folder (moved or renamed?)"));
         }
         let mut out = Vec::new();
-        collect_sequence_files(&root, 0, &mut out);
+        collect_sequence_files(&root, 0, &mut out)
+            .map_err(|e| format!("Could not list {folder}: {e}"))?;
         out.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(out)
     })
@@ -924,6 +927,17 @@ mod tests {
         assert_eq!(percent_decode("cut%2"), None);
         assert_eq!(percent_decode("%zz"), None);
         assert_eq!(percent_decode("%C5"), None);
+    }
+
+    #[test]
+    fn an_unavailable_library_folder_is_not_an_empty_listing() {
+        let dir = std::env::temp_dir().join(format!("strandivo-list-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let mut files = Vec::new();
+        collect_sequence_files(&dir, 0, &mut files).unwrap();
+        assert!(files.is_empty());
+        std::fs::remove_dir(&dir).unwrap();
+        assert!(collect_sequence_files(&dir, 0, &mut files).is_err());
     }
 
     #[test]

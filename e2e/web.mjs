@@ -706,6 +706,26 @@ async function main(outDir) {
     check("Add folder… lists the sequence files in a folder and its subfolders", made === true && listed.includes("pUC19.gb") && !listed.includes(".hidden.gb"), `${made}: ${listed.join(", ")}`);
     check("Home shows the folder by its name, never its key", await s.exec("return document.querySelector('.sv-home-folder-name')?.textContent === 'Lab' && !document.querySelector('.sv-home').innerHTML.includes('web:')"));
     await s.shot("06-folder");
+    const recovery = await s.execAsync(`
+      (async () => {
+        const folder = JSON.parse(localStorage.getItem("strandivo.libraryFolders")).find(f => f.endsWith("/Lab"));
+        const refresh = () => window.__strandivo.addLibraryFolder(folder);
+        const listed = () => window.__strandivo.libraryNames().includes("pUC19.gb");
+        const warning = () => document.querySelector(".sv-home-group .sv-text-warn")?.textContent ?? "";
+        try {
+          window.__strandivoListFolder = async () => { throw new Error("Folder offline"); };
+          await refresh();
+          const kept = listed() && warning().includes("cached files");
+          window.__strandivoListFolder = async () => [];
+          await refresh();
+          return { kept, cleared: !listed() && !warning() };
+        } finally {
+          delete window.__strandivoListFolder;
+          await refresh();
+        }
+      })().then(done, e => done(String(e)));`);
+    check("Home keeps cached rows on a folder error, clears them on an empty listing and recovers",
+      recovery?.kept && recovery.cleared && (await s.exec("return window.__strandivo.libraryNames().includes('pUC19.gb')")), JSON.stringify(recovery));
     const openFromHome = async name => {
       await s.exec("window.__strandivo.showHome()");
       await s.click(`//button[contains(@class,'sv-home-open') and normalize-space()='${name}']`);

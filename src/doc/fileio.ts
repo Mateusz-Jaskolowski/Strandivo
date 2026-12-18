@@ -90,7 +90,17 @@ export async function parseSequenceFile(bytes: Uint8Array, path: string): Promis
       });
     }
   }
-  return { sequences, warnings };
+  return { sequences, warnings: [...new Set(warnings.map(importWarning).filter(Boolean))] };
+}
+
+/** The parser reports the already corrected, zero-based end as though it were the bad
+ * value in the file. Only the final, one-based position is safe to show. */
+function importWarning(message: string): string {
+  const text = message.trim();
+  const correction = /^Invalid feature (start|end):\s*\S+ detected for (.+) and set to (\d+)$/.exec(text);
+  if (!correction) return text;
+  const [, edge, name, position] = correction;
+  return `The ${edge} of “${name}” was out of range and was set to position ${Number(position).toLocaleString("en-US")}.`;
 }
 
 const listOf = (v: unknown): any[] => (Array.isArray(v) ? v : v && typeof v === "object" ? Object.values(v) : []);

@@ -184,6 +184,7 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
   // ---------- load ----------
   let loaded: LoadedDocument = { data: { name: "Untitled", description: "", circular: true, sequence: "", features: [], primers: [], sources: [] }, extra: {}, wholeSources: [] };
   let labFields: LabFields = [];
+  let warnings: string[] = [];
   let format = made ? "Not saved" : "New sequence";
   if (made) loaded = { data: made, extra: {}, wholeSources: [] };
   else if (path) {
@@ -191,6 +192,7 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
       const bytes = await readFile(path);
       const parsed = await parseSequenceFile(bytes, path);
       loaded = fromParsed(parsed.sequences[0]);
+      warnings = parsed.warnings;
       const comments = parseComments(loaded.extra.comments as string[] | undefined);
       labFields = comments.fields;
       format = formatName(path);
@@ -444,6 +446,24 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
   const inspectorSplit = panelSplitter("inspector", () => inspector.el);
   const body = h("div", { class: "sv-body" }, outline.el, outlineSplit, main, inspectorSplit, inspector.el);
   const app = h("div", { class: "sv-app" }, header, offer, readsOffer, body, status);
+
+  // Stay with the file until dismissed, including when several tabs open together.
+  if (warnings.length && path) {
+    const name = basename(path);
+    const details = () => {
+      const dlg = ctx.openDialog({ title: "Import warnings", note: name, width: 520 });
+      dlg.body.append(h("ul", { class: "sv-checks sv-import-list" }, warnings.map(message =>
+        h("li", { class: "sv-check-warn" }, iconSvg("warn", 14), h("span", null, message))
+      )));
+    };
+    const notice = h("div", { class: "sv-import-warnings sv-check-warn", role: "status" },
+      iconSvg("warn", 16),
+      h("span", { class: "sv-offer-text", title: warnings[0] }, warnings.length === 1 ? warnings[0] : `Strandivo opened this file with ${fmt(warnings.length)} warnings.`),
+      h("button", { type: "button", class: "sv-btn sv-btn-small", onclick: details }, "Show warnings…"),
+      h("button", { type: "button", class: "sv-btn sv-btn-small", onclick: () => notice.remove() }, "Dismiss")
+    );
+    header.after(notice);
+  }
 
   function showOffer() {
     const d = store.data;

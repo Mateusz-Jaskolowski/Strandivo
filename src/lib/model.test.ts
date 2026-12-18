@@ -11,6 +11,7 @@ import {
   basesIn,
   deleteRange,
   featureGaps,
+  longestFeatureBand,
   inRange,
   insertBases,
   rangeLength,
@@ -492,6 +493,19 @@ test("gaps between the parts of a feature", () => {
   // Across the origin: 90…99 and 0…9 touch, 10…14 is skipped.
   assert.deepEqual(featureGaps({ start: 90, end: 20, locations: [{ start: 90, end: 99 }, { start: 0, end: 9 }, { start: 15, end: 20 }] }, 100), [{ start: 10, end: 14 }]);
   assert.deepEqual(featureGaps({ start: 0, end: 9 }, 100), []);
+});
+
+test("circular labels use the longest continuous band, skipping gaps but joining neighbours", () => {
+  const band = (locations: { start: number; end: number }[]) => {
+    const f = { start: locations[0].start, end: locations[locations.length - 1].end, locations };
+    const { start, end } = longestFeatureBand(f, featureGaps(f, 100), 100);
+    return { start, end };
+  };
+  assert.deepEqual(band([{ start: 5, end: 9 }, { start: 15, end: 31 }, { start: 80, end: 90 }]), { start: 15, end: 31 });
+  assert.deepEqual(band([{ start: 90, end: 99 }, { start: 0, end: 9 }, { start: 20, end: 35 }]), { start: 90, end: 9 });
+  assert.deepEqual(band([{ start: 80, end: 86 }, { start: 5, end: 16 }]), { start: 5, end: 16 });
+  assert.deepEqual(band([{ start: 90, end: 99 }, { start: 0, end: 9 }]), { start: 90, end: 9 });
+  assert.deepEqual(band([{ start: 15, end: 20 }, { start: 50, end: 55 }]), { start: 15, end: 20 });
 });
 
 test("pasted text: FASTA headers and GenBank text are not bases", () => {

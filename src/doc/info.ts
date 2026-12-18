@@ -4,6 +4,7 @@
 // "Plasmid info" tab: basic facts about the sequence, what its features tell us, and lab
 // fields (storage, verification, …) saved inside the file.
 
+import type { DocStore } from "./store.ts";
 import { h, toast } from "../ui/dom.ts";
 import { detectFromFeatures, dsDnaKilodaltons, gcPercent, isReservedLabField, type LabFields } from "../lib/labinfo.ts";
 import { fieldDef, loadSettings } from "../settings.ts";
@@ -46,8 +47,6 @@ export interface InfoCallbacks {
   methylation: (host: string) => DnaMethylation;
   readsOverview: () => ReadsOverview | null;
   openReads: () => void;
-  /** Called whenever a lab field changes (the document becomes unsaved). */
-  changed: () => void;
   sequencing: () => SequencingSummary | null;
   /** Opens Settings (where amber suppression is chosen). */
   /** Settings at its Maps and sequences tab, where the amber setting is. */
@@ -57,13 +56,23 @@ export interface InfoCallbacks {
 const fmt = (n: number, digits = 0) => n.toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: digits });
 const today = () => new Date().toISOString().slice(0, 10);
 
+function withField(fields: LabFields, key: string, value: string): LabFields {
+  const index = fields.findIndex(([k]) => k === key);
+  if ((fields[index]?.[1] ?? "") === value) return fields;
+  if (index < 0) return [...fields, [key, value]];
+  return fields.map((field, i) => i === index ? [key, value] : field);
+}
+
 export class InfoPanel {
-  private fields: LabFields;
+  private store: DocStore;
+  private get fields() {
+    return this.store.labFields;
+  }
   private root: HTMLElement;
   private cb: InfoCallbacks;
 
-  constructor(container: HTMLElement, fields: LabFields, cb: InfoCallbacks) {
-    this.fields = fields.map(([k, v]) => [k, v]);
+  constructor(container: HTMLElement, store: DocStore, cb: InfoCallbacks) {
+    this.store = store;
     this.cb = cb;
     this.root = h("div", { class: "ps-info" });
     container.appendChild(this.root);
@@ -85,9 +94,11 @@ export class InfoPanel {
       toast("No reads are aligned yet — add them on the Reads tab.", "info", 5000);
       return;
     }
-    this.set("Sequence verified", s.confidentDifferences ? "Differences found" : "Yes");
-    this.set("Verified on", today());
-    this.set("Verified with", s.readNames.join(", "), true);
+    let fields = withField(this.fields, "Sequence verified", s.confidentDifferences ? "Differences found" : "Yes");
+    fields = withField(fields, "Verified on", today());
+    fields = withField(fields, "Verified with", s.readNames.join(", "));
+    this.store.setLabFields(fields, "Record sequencing result");
+    this.render();
     toast("Filled in from sequencing results.", "success");
   }
 
@@ -132,16 +143,13 @@ export class InfoPanel {
   }
 
   private set(key: string, value: string, rerender = false) {
-    const i = this.fields.findIndex(([k]) => k === key);
-    if (i >= 0) this.fields[i][1] = value;
-    else this.fields.push([key, value]);
-    this.cb.changed();
+    const typing = !rerender && fieldDef(key).kind !== "choice";
+    this.store.setLabFields(withField(this.fields, key, value), "Edit lab field", typing ? `lab:${key}` : undefined);
     if (rerender) this.render();
   }
 
   private remove(key: string) {
-    this.fields = this.fields.filter(([k]) => k !== key);
-    this.cb.changed();
+    this.store.setLabFields(this.fields.filter(([k]) => k !== key), "Remove lab field");
     this.render();
   }
 
@@ -251,7 +259,7 @@ export class InfoPanel {
       const done = () => {
         const v = input.value.trim();
         if (v && !names.includes(v) && !isReservedLabField(v)) {
-          this.fields.push([v, ""]);
+          this.store.setLabFields([...this.fields, [v, ""]], "Add lab field");
           this.render();
         } else if (v) toast(`“${v}” is already there.`, "info");
       };

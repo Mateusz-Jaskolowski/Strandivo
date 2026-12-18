@@ -202,7 +202,7 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
       return errorTab(path, e);
     }
   }
-  const store = new DocStore(loaded.data);
+  const store = new DocStore(loaded.data, labFields);
 
   // ---------- shared context ----------
   // The map's rotation is the file's own (label size is a setting, and every map opens unzoomed).
@@ -508,21 +508,13 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
     if (tab === "reads") panelButtons();
   });
 
-  let infoDirty = false;
-  const infoPanel = new InfoPanel(infoHost, labFields, {
+  const infoPanel = new InfoPanel(infoHost, store, {
     facts: () => {
       const d = store.data;
       return { name: d.name, description: d.description, sequence: d.sequence, circular: d.circular, ends: d.ends, features: legacyFeatures(d), primerCount: d.primers.length };
     },
     rename: renameSequence,
     setDescription: description => store.apply({ ...store.data, description }, "Edit description"),
-    changed: () => {
-      infoDirty = true;
-      refreshTitle();
-      // The strain decides which sites Dam and Dcm methylation block.
-      const methylation = documentMethylation(infoPanel.value(HOST_FIELD), store.data.methylation);
-      if (methylationKey(methylation) !== methylationKey(opts.get().methylation)) opts.set({ methylation });
-    },
     openSettings: () => void openSettings("maps"),
     sequencing: () => reads.summary(),
     methylation: value => documentMethylation(value, store.data.methylation),
@@ -541,6 +533,15 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
         });
       return { reads: reads.count, aligned: reads.aligned().length, covered: cov?.covered ?? 0, total: n, differences };
     }
+  });
+  store.subscribe(c => {
+    if (!c.labFields) return;
+    closeEditNote();
+    // The strain decides which sites Dam and Dcm methylation block, including after Undo.
+    const methylation = documentMethylation(infoPanel.value(HOST_FIELD), store.data.methylation);
+    if (methylationKey(methylation) !== methylationKey(opts.get().methylation)) opts.set({ methylation });
+    // Typing updates the field in place. History needs to restore its control.
+    if (tab === "info" && c.source !== "info") infoPanel.render();
   });
   reads.onChange(() => tab === "info" && infoPanel.render());
   const setHost = (text: string) => infoPanel.setField(HOST_FIELD, text);
@@ -628,7 +629,7 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
   let lastShown = "";
   // A sequence made in the app counts as changed until it is saved.
   // Until a write finishes even a tab with just a lab field edit needs a close check.
-  const isDirty = () => !!saving || store.dirty || infoDirty || (!!made && !path);
+  const isDirty = () => !!saving || store.dirty || (!!made && !path);
   function refreshTitle() {
     const d = store.data;
     const dirty = isDirty();
@@ -805,16 +806,9 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
     // What is written is what counts as saved: an edit made while the file is being written
     // still needs saving afterwards. Typing that hasn't applied yet is part of it.
     inspector.flush();
-    const written = store.data;
+    const written = store.snapshotForSave();
     const text = serialize(fileJson(), fmtOut);
-    const infoWas = infoDirty;
-    infoDirty = false;
-    try {
-      await saveText(target, text);
-    } catch (e) {
-      infoDirty ||= infoWas;
-      throw e;
-    }
+    await saveText(target, text);
     track("file_saved", { format: fmtOut, how: "save" });
     store.markSaved(written);
     if (target !== path) {

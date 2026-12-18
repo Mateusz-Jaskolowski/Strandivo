@@ -3189,6 +3189,24 @@ async function main() {
     await sleep(600);
     const chips = await s.exec("return Array.from(document.querySelectorAll('.ps-chip')).map(c => c.textContent)");
     check("Plasmid info detects ampicillin resistance", chips.includes("Ampicillin"), chips.join(", "));
+    const labHistory = await s.exec(`
+      ${doc}
+      const field = () => document.querySelector('.ps-info input.ps-field-input[type="text"]');
+      const original = field().value;
+      const typed = original + " (edited)";
+      field().value = typed;
+      field().dispatchEvent(new Event("input", { bubbles: true }));
+      const undo = s.undo() && field().value === original;
+      const redo = s.redo() && field().value === typed;
+      s.undo();
+      const before = s.labFields;
+      document.querySelector(".ps-info-record .ps-info-section-head button").click();
+      const recorded = ["Sequence verified", "Verified on", "Verified with"].every(key => s.labFields.some(([k, v]) => k === key && v));
+      const restored = s.undo() && s.labFields === before;
+      return { undo, redo, recorded, restored };
+    `);
+    check("Undo and Redo restore the lab field in Info", labHistory.undo && labHistory.redo, JSON.stringify(labHistory));
+    check("One Undo restores all three verification fields", labHistory.recorded && labHistory.restored, JSON.stringify(labHistory));
     await s.shot("08-info");
 
     // --- settings window ---

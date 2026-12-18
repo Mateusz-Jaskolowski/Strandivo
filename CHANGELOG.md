@@ -42,6 +42,8 @@ with Unreleased's notes and leaves them where they are.
   unavailable, its last file list stays visible and is marked as cached.
 - When Strandivo opens a file with warnings, you can review them in its tab,
   including any feature positions the file reader corrected.
+- Undo and Redo now work for lab fields in Info. Recording a sequencing result
+  updates all three verification fields in one step.
 - If you edit a file while it’s saving, pressing Save again now saves those edits too.
   Closing the file with Save keeps it open if you make more changes during the save.
 - Click an amino acid and choose Select CDS to select its feature. Delete feature

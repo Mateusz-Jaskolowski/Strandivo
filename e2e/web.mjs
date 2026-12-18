@@ -805,6 +805,12 @@ async function main(outDir) {
     const overlay = await s.execAsync(drop("dropped.gb", "/testdata/e2e/pUC19-annotated.gb"));
     check("A file dragged over the window shows where it will go", overlay === true, String(overlay));
     check("A file dropped on Home opens in a tab", await s.waitFor("window.__strandivo.tabs().includes('dropped.gb') && window.__strandivo.store", 15000));
+    check("Turning an uploaded map leaves no upload key in saved rotations", await s.exec(`
+      const rotate = document.querySelector('input[aria-label="Rotate"]');
+      rotate.value = "83";
+      rotate.dispatchEvent(new Event("input"));
+      return rotate.value === "83" && !Object.keys(JSON.parse(localStorage.getItem("strandivo.mapRotations") || "{}")).some(k => k.startsWith("upload:"));
+    `));
     await s.execAsync(drop("sage-sample.ab1", "/testdata/sanger/sage-sample.ab1"));
     check("A trace dropped on a file is added to its reads", await s.waitFor(readsReady(1), 20000));
     check("Held only for the visit, the reads aren't remembered, and the Reads tab says so", await s.exec("return /can't remember reads/.test(document.querySelector('.sv-reads-forgets')?.textContent)"));

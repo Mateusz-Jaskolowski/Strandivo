@@ -534,6 +534,21 @@ export function featureGaps(f: { start: number; end: number; locations?: Range[]
   return out;
 }
 
+/** The longest continuous band between the ordered gaps returned by featureGaps.
+ * Adjacent parts, including those meeting at the origin, share one band. */
+export function longestFeatureBand(f: Range, gaps: readonly Range[], n: number): Range {
+  if (!gaps.length) return f;
+  let start = f.start;
+  let longest = f;
+  for (let i = 0; i <= gaps.length; i++) {
+    const gap = gaps[i];
+    const band = { start, end: gap ? (gap.start + n - 1) % n : f.end };
+    if (i === 0 || rangeLength(band, n) > rangeLength(longest, n)) longest = band;
+    if (gap) start = (gap.end + 1) % n;
+  }
+  return longest;
+}
+
 /**
  * Moves a feature's ends. A feature in parts keeps the parts inside its new span, with
  * the first and last stretched or trimmed to the new ends; across the origin it becomes

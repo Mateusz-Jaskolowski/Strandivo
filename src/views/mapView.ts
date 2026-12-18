@@ -17,7 +17,7 @@ import { menuTargetAt } from "../doc/contextMenu.ts";
 import { isPickClick, pickSite } from "../doc/pickEnzyme.ts";
 import { enzymeOf, pickedEnzymes } from "../lib/enzymePick.ts";
 import { layoutRegions, regionColor, regionRange, regionSpans, regionsOf, regionTitle, type ProteinRegion } from "../lib/regions.ts";
-import { featureGaps, pieces as rangePieces, rangeLength, type Range, type SeqData, type SeqFeature } from "../lib/seqdata.ts";
+import { featureGaps, longestFeatureBand, pieces as rangePieces, rangeLength, type Range, type SeqData, type SeqFeature } from "../lib/seqdata.ts";
 import { checkIcon, iconSvg } from "../ui/icons.ts";
 import { fmt, fmtRange } from "../ui/format.ts";
 import { selectedRanges } from "../lib/selection.ts";
@@ -804,8 +804,6 @@ export class MapView {
       const r1 = r2 - BAND;
       const a0 = ang(f.start);
       const a1 = ang(f.end + 1);
-      let span = a1 - a0;
-      if (span <= 0) span += 360;
       // Features that touch meet: an arrowhead sits in a notch in its neighbour.
       const nb = touching.get(f);
       const notch: [number, number] = [nb?.before ? headOf(nb.before, r1, r2) : 0, nb?.after ? headOf(nb.after, r1, r2) : 0];
@@ -854,13 +852,15 @@ export class MapView {
       }
       // The name runs along the middle of what its regions' stripes leave of the band.
       const rName = r1 + (BAND - room) / 2;
-      const arcLen = (span / 360) * 2 * Math.PI * rName;
+      const band = longestFeatureBand(f, gaps, n);
+      const fraction = rangeLength(band, n) / n;
+      const mid = (ang(band.start) + fraction * 180) % 360;
+      const arcLen = fraction * 2 * Math.PI * rName;
       const tw = textWidth(f.name, labelFont(600));
       if (arcLen > tw + 14 && fitsAcross(labelPx, BAND, room)) {
-        const mid = (a0 + span / 2) % 360;
         const flip = mid > 90 && mid < 270;
         const pid = `sv-arc-${i}`;
-        defs.appendChild(s("path", { id: pid, d: arcPath(a0, a1, rName, flip) }));
+        defs.appendChild(s("path", { id: pid, d: arcPath(ang(band.start), ang(band.end + 1), rName, flip) }));
         arcLabels.appendChild(
           s(
             "text",
@@ -870,7 +870,7 @@ export class MapView {
         );
       } else {
         const text = shortLabel(f.name);
-        labels.push({ angle: (a0 + span / 2) % 360, r: r2, text, kind: "feature", id: f.id, color: st.fill, width: textWidth(text, labelFont(600)), y: 0, ly: 0 });
+        labels.push({ angle: mid, r: r2, text, kind: "feature", id: f.id, color: st.fill, width: textWidth(text, labelFont(600)), y: 0, ly: 0 });
       }
     });
     root.append(featureLayer, regionLayer);

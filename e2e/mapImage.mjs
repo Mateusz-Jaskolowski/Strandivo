@@ -59,8 +59,9 @@ export function splitFeature(n) {
   const at = fraction => Math.floor(fraction * n);
   const locations = [
     { start: at(0.28), end: at(0.4) - 1 },
-    { start: at(0.5), end: at(0.62) - 1 },
-    { start: at(0.7), end: at(0.84) - 1 }
+    // The midpoint of the whole span falls in the second gap.
+    { start: at(0.47), end: at(0.53) - 1 },
+    { start: at(0.65), end: at(0.84) - 1 }
   ];
   return { id: "e2e-split-gene", name: "Split gene", type: "gene", start: locations[0].start, end: locations[2].end, strand: 1, locations, color: "#7a2bd6", notes: {}, raw: {} };
 }
@@ -232,7 +233,11 @@ export async function checkMapImage(s, check, save) {
         const store = window.__strandivo.store;
         const n = store.data.sequence.length;
         const feature = (${splitFeature.toString()})(n);
-        store.apply({ ...store.data, features: [...store.data.features, feature] }, '${LABEL}');
+        // Plenty of space across the whole span, too little on either part.
+        const start = Math.floor(n * 0.03), end = Math.floor(n * 0.23);
+        const small = { ...feature, id: 'e2e-small-parts', name: 'Short parts', start, end,
+          locations: [{ start, end: start + 5 }, { start: end - 5, end }] };
+        store.apply({ ...store.data, features: [...store.data.features, feature, small] }, '${LABEL}');
         return { n, feature, rotation: Number(document.querySelector('[aria-label="Rotate"]').value) };
       `);
       try {
@@ -245,8 +250,22 @@ export async function checkMapImage(s, check, save) {
           const users = Array.from(doc.querySelectorAll('[clip-path]'))
             .map(e => ({ clip: e.getAttribute('clip-path').replace(/^url\\(#(.*)\\)$/, '$1'), tag: e.localName }))
             .filter(u => clips.some(c => c.id === u.clip));
-          return { box, clips, users };
+          const arc = root => {
+            const text = Array.from(root.querySelectorAll('textPath')).find(t => t.textContent === 'Split gene');
+            return text && root.querySelector(text.getAttribute('href'));
+          };
+          const path = arc(document.querySelector('.sv-map'));
+          const point = path?.getPointAtLength(path.getTotalLength() / 2);
+          const angle = point && Math.atan2(point.x, -point.y) * 180 / Math.PI;
+          const outside = root => Array.from(root.querySelectorAll('text')).some(t => t.textContent === 'Short parts' && !t.querySelector('textPath'));
+          return { box, clips, users, angle, sameArc: !!path && path.getAttribute('d') === arc(doc)?.getAttribute('d'),
+            outside: outside(document.querySelector('.sv-map')) && outside(doc) };
         `, await saveWith("Save as SVG"));
+        const last = added.feature.locations[2];
+        const expected = added.rotation + (last.start + last.end + 1) * 180 / added.n;
+        check("The circular map and SVG centre the name on the longest part", found.sameArc &&
+          Math.abs(((found.angle - expected) % 360 + 540) % 360 - 180) < 0.2, JSON.stringify({ angle: found.angle, expected, sameArc: found.sameArc }));
+        check("A name too long for any part goes outside the circle on screen and in the SVG", found.outside);
         // The clip path whose holes are this gene's introns: another feature in parts would have its own.
         const tried = found.clips.map(c => ({ clip: c, probe: splitProbes({ d: c.d, feature: added.feature, n: added.n, rotation: added.rotation }) }));
         const chosen = tried.find(t => !t.probe.why && !t.probe.off.length) ?? tried.find(t => !t.probe.why) ?? tried[0];

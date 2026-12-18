@@ -28,6 +28,8 @@ with Unreleased's notes and leaves them where they are.
   continuous part or outside the circle, so letters no longer disappear over gaps.
 - After Select All, reverse-complementing a plasmid now keeps features and primers
   that cross the origin on the correct bases.
+- Editing the start or end of a feature that crosses the origin keeps its parts
+  separate. If the new position would lose a part, the inspector explains why.
 - GenBank files that mark each part of a reverse-strand feature separately now open
   with the parts in the correct order, even across the origin.
 - Detect features now asks you to search again if an edit or Undo makes the

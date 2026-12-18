@@ -15,7 +15,7 @@ import { designOf, formatDesign, VARIABLE_QUALIFIER } from "./variable.ts";
 import { regionsOf, withRegions, type ProteinRegion } from "./regions.ts";
 import { readFeatureTables } from "./genbankQualifiers.ts";
 import { protein } from "../doc/analysis.ts";
-import { basesIn, deleteRange, featureBases, insertBases, linearize, reverseComplement, reverseComplementRange, reverseEnd, setOrigin, topStrandLength, withTopology, type Range, type SeqData, type SeqFeature, type SeqPrimer, type Strand } from "./seqdata.ts";
+import { basesIn, deleteRange, featureBases, insertBases, linearize, reverseComplement, reverseComplementRange, reverseEnd, setOrigin, topStrandLength, withSpan, withTopology, type Range, type SeqData, type SeqFeature, type SeqPrimer, type Strand } from "./seqdata.ts";
 import { cutsFor, fragmentDigest, wholeFragment, type Fragment } from "./cloning.ts";
 import { reactionCounts } from "./enzymes.ts";
 import { translateCodon } from "./genetics.ts";
@@ -459,6 +459,19 @@ test("a circle whose topology alone was flipped still saves what crossed its ori
   for (const f of [...again.data.features, ...again.data.sources]) {
     assert.deepEqual(f.locations, [{ start: 300, end: 365 }, { start: 0, end: 3 }], f.name);
     assert.equal(featureBases(again.data.sequence, f), across, f.name);
+  }
+});
+
+test("moving a joined feature's ends keeps its gap and part order after saving", async () => {
+  const doc = bare("move", synthetic(100), true);
+  for (const strand of [1, -1] as const) {
+    const f = { ...mark("parts", "misc_feature", 69, 29, strand), locations: [{ start: 69, end: 79 }, { start: 19, end: 29 }] };
+    const moved = withSpan(f, 71, 28);
+    assert.ok(moved);
+    const saved = save(doc, { ...doc.data, features: [moved] });
+    const [again] = (await reopen(saved)).data.features;
+    assert.deepEqual(again.locations, [{ start: 71, end: 79 }, { start: 19, end: 28 }]);
+    assert.equal(again.strand, strand);
   }
 });
 

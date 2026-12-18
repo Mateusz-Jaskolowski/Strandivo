@@ -56,6 +56,11 @@ test("the service turns down what the dialog wouldn't send", () => {
 
 test("email addresses", () => {
   assert.ok(isEmail("anna@lab.example.org"));
+  assert.ok(isEmail("żółw+notes@lab.example.org"));
+  for (const mark of ["\0", "\x1f", "\x7f", "\u0085", "\u202e", "\u200b", "\\", "[", "]"]) {
+    assert.equal(isEmail("a" + mark + "@lab.org"), false, JSON.stringify(mark));
+    assert.equal(isEmail("a@la" + mark + "b.org"), false, JSON.stringify(mark));
+  }
   for (const s of ["anna", "anna@lab", "a b@lab.org", "<a@b.org>", "a@b.org,c@d.org"]) assert.equal(isEmail(s), false, s);
 });
 

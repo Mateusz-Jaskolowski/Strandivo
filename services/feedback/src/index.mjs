@@ -147,7 +147,8 @@ async function refusal(res, what) {
  * opens a file sent as `x.html` or `x.command` as a web page or a script.
  */
 export function attachmentName(name) {
-  const safe = name.replace(/["\\]/g, "_");
+  // Both quoted MIME parameters use this name. Keep visible Unicode, including accents.
+  const safe = name.replace(/["\\/\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "_");
   return /\.gb$/i.test(safe) ? safe : `${safe}.gb`;
 }
 

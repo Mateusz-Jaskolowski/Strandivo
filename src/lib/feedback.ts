@@ -110,7 +110,9 @@ export function scrubPaths(text: string): string {
   );
 }
 
-export const isEmail = (s: string) => s.length <= LIMITS.email && /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]{2,}$/.test(s);
+/** Used verbatim in Reply-To. Reject controls and formatting marks to preserve the address as typed. */
+export const isEmail = (s: string) =>
+  s.length <= LIMITS.email && !/[\p{Cc}\p{Cf}\[\]\\]/u.test(s) && /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]{2,}$/.test(s);
 
 /** Plain one-line text: no control characters, which a title or header mustn't carry. */
 const oneLine = (s: string) => s.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();

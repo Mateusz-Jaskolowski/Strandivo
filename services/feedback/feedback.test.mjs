@@ -230,6 +230,31 @@ test("when GitHub turns a report down, the maintainer is told why, with nothing 
   assert.equal((await service({ github: { status: 500, body: {} }, mailFails: true }).send(report)).status, 502);
 });
 
+test("unsafe reply addresses are rejected before taking a daily slot or contacting GitHub", async () => {
+  const db = counts();
+  const { send, calls } = service({ env: { COUNTS: db } });
+  for (const mark of ["\0", "\x1f", "\x7f", "\u0085", "\u202e", "\u200b", "\\", "[", "]", "\r", "\n"]) {
+    const response = await send({ ...report, email: "anna" + mark + "@lab.example.org" });
+    assert.equal(response.status, 400, JSON.stringify(mark));
+    assert.match((await response.json()).error, /email/);
+  }
+  assert.deepEqual(db.rows(), []);
+  assert.equal(calls.github.length + calls.tokens.length + calls.mail.length, 0);
+});
+
+test("attachment headers replace unsafe characters and preserve the file contents", async () => {
+  const { send, calls } = service();
+  const name = 'żółw"\u007f\u0085\u2028\u2029\u202e.gb';
+  const contents = "Plain text\nSecond line\n";
+  const response = await send({ ...report, email: "anna+map@lab.example.org", file: { name, contents } });
+  assert.deepEqual(await response.json(), { number: 42, emailed: true });
+  const mail = calls.mail[0];
+  assert.ok(mail.includes("Reply-To: <anna+map@lab.example.org>\r\n"));
+  assert.ok(mail.includes('name="żółw______.gb"\r\nContent-Disposition: attachment; filename="żółw______.gb"\r\n'));
+  assert.ok(mail.includes(Buffer.from(contents).toString("base64")));
+  assert.doesNotMatch(JSON.stringify(calls.github[0].body), /żółw|anna\+map|Plain text/);
+});
+
 test("the email's subject may be in any language", () => {
   const mail = maintainerEmail({ ...report, summary: "Mapa jest pusta – żółw" }, { number: 7, url: "u" }, "m@example.org", "B");
   const subject = /Subject: =\?UTF-8\?B\?([^?]+)\?=/.exec(mail)[1];

@@ -321,9 +321,10 @@ when it reads files there; the ones in `docs/agents/` are read when the task nee
 - **Annotations across the origin** are saved as ordered joins (`partsOut` in
   `src/doc/convert.ts`): a feature, source or primer with `start > end` is written as
   `join(301..366,1..4)`, and `complement(join(…))` on the other strand, whether or not its
-  sequence is circular, as `301..4` is no range in GenBank. Parts a file gave are written as
-  they were, in order. Reading is unchanged, so files saved before this with `301..4` still
-  open, and are saved as joins from then on. Both topology controls use the same document action and `withTopology`
+  sequence is circular, as `301..4` is no range in GenBank. On input, `join(complement(B),complement(A))`
+  means `complement(join(A,B))`. Normalize that form before the parser can merge parts
+  across the origin. Never sort them by position. Older files with `301..4` still open
+  and are saved as joins from then on. Both topology controls use the same document action and `withTopology`
   (`src/lib/seqdata.ts`). Make linear opens the circle with `linearize` so what crossed
   the origin keeps all its bases as ordered parts. A primer whose site crosses the origin
   is left out, with a message and Undo; what should become of it is undecided. Make circular changes only the

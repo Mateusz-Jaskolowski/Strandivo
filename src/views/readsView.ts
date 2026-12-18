@@ -897,6 +897,13 @@ export class ReadsView {
   private renderCoverageHead() {
     const r = this.reads;
     const n = this.ctx.store.data.sequence.length;
+    if (r.failure) {
+      this.covHead.replaceChildren(
+        h("span", { class: "sv-pane-note sv-text-warn", role: "alert" }, r.failure),
+        ...(n ? [h("button", { type: "button", class: "sv-btn sv-btn-small", onclick: () => void r.run() }, "Retry")] : [])
+      );
+      return;
+    }
     const aligned = r.aligned().length;
     const cov = n ? r.coverage(0, n - 1) : null;
     const conflicts = r.conflicts().length;
@@ -923,7 +930,7 @@ export class ReadsView {
       !r.running && r.stale && h("span", { class: "sv-pane-note sv-text-warn" }, "Sequence edited since alignment"),
       h("span", { class: "sv-push" }),
       h("button", { type: "button", class: "sv-btn sv-btn-small", disabled: !r.results.length || matching && shown !== "coverage" && shown !== "differences", title: this.copyTitle(shown), onclick: () => this.copySummary(shown) }, iconSvg("copy", 14), "Copy summary"),
-      groups > 1 && h("button", { type: "button", class: "sv-btn sv-btn-small", disabled: matching, title: "Copy each different clone's sequence", onclick: (e: MouseEvent) => this.copyMenu(e) }, "Copy…"),
+      groups > 1 && h("button", { type: "button", class: "sv-btn sv-btn-small", disabled: !r.results.length || matching, title: "Copy each different clone's sequence", onclick: (e: MouseEvent) => this.copyMenu(e) }, "Copy…"),
       h("button", { type: "button", class: "sv-btn sv-btn-small", disabled: !aligned, title: "Fill in the verification fields on the Info tab", onclick: () => this.actions.recordInInfo() }, "Record result")
     ];
     this.covHead.replaceChildren(...(parts.filter(Boolean) as Node[]));

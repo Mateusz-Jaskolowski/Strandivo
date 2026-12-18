@@ -499,6 +499,17 @@ async function main(outDir) {
     check("After it, the core aligns the plate again (A06's amber stop as W163Q)", /W163Q/.test(amber[4] ?? ""), JSON.stringify(amber));
     check("No alignment failed along the way", !(await s.exec("return Array.from(document.querySelectorAll('.ps-toast')).some(t => /failed/i.test(t.textContent))")));
     await s.shot("03-after-panic");
+    // Interrupt one request, then retry through the real worker.
+    await s.exec(`
+      window.__strandivoAlign = async () => {
+        delete window.__strandivoAlign;
+        throw new Error("Interrupted for test");
+      };
+      document.querySelector('.sv-reads-list-actions button[title="Align the reads again"]').click();
+    `);
+    check("A failed alignment shows the error and removes the old results", await s.waitFor(`${readsReady(6)} && document.querySelector('.sv-reads-cov [role=alert]')?.textContent.includes('Interrupted for test') && !document.querySelector('.sv-clonetab tbody tr')`, 5000));
+    await s.click("//*[contains(@class,'sv-reads-cov')]//button[normalize-space()='Retry']");
+    check("Retry restores the results for the same reads", await s.waitFor(a06Shows("W163Q"), 30000));
     // The quality setting's Change link opens Settings at its tab, over the file.
     await s.click("//*[contains(@class,'sv-reads-list-foot')]//button[normalize-space()='Change']");
     const linkedTab = (await s.waitFor("document.querySelector('.sv-panel-settings .ps-settings')", 5000))

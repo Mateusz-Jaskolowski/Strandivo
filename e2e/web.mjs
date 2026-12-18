@@ -23,6 +23,7 @@ import { spawn } from "node:child_process";
 import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { checkMapRegionDisplay } from "./mapRegions.mjs";
 import { checkMapImage, standaloneSvg } from "./mapImage.mjs";
 
@@ -997,7 +998,7 @@ ORIGIN
         return { refused, parts, restored };
       `);
       check("An unsafe endpoint edit resets the field and leaves no Undo step", moved.refused && moved.restored);
-      check("Moving an endpoint across the origin keeps both parts in order", JSON.stringify(moved.parts) === JSON.stringify([{ start: 304, end: 320 }, { start: 19, end: 29 }]), JSON.stringify(moved));
+      check("Moving an endpoint across the origin keeps both parts in order", isDeepStrictEqual(moved.parts, [{ start: 304, end: 320 }, { start: 19, end: 29 }]), JSON.stringify(moved));
       const ringBefore = ringMade ? await s.exec(summary) : null;
       await s.exec("window.__strandivo.command('save')");
       const ringText = await saved(downloads + 1);

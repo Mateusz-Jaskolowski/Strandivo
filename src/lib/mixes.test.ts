@@ -86,6 +86,24 @@ test("double peaks in a variable region after clean bases make a mix, with a rou
   assert.equal(peaks(read([], "reverse"), q.slice().reverse()).mixed, 0.3);
 });
 
+test("omitting the alignment display keeps double peaks at the same positions across gaps", () => {
+  const n = 250_001;
+  const target = { ...region, start: 1100, end: 1129 };
+  for (const strand of ["forward", "reverse"] as const) {
+    const q = Float32Array.from({ length: 330 }, (_, j) => j >= 130 && j < 160 ? 0.45 : 0.05);
+    if (strand === "reverse") q.reverse();
+    const r = { ...read([], strand), refStart: 1000, refSpan: 300, readLength: 330, trimEnd: 330 };
+    const positions = Array.from({ length: 300 }, (_, i) => i < 80 ? i : i + 30);
+    const bounds = { refFrom: 1000, refTo: 1300, readFrom: 0, readTo: 330 };
+    const full = { ...bounds, gappedReference: "A".repeat(1080) + "-".repeat(30) + "A".repeat(n - 1080),
+      gappedRead: "-".repeat(1000) + "A".repeat(330) + "-".repeat(n - 1300) };
+    const compact = { ...bounds, gappedReference: "", gappedRead: "", tracePositions: positions };
+    const analyse = (segment: ReadResult["segments"][number]) => clonePeaks(clone, [{ ...r, segments: [segment] }], [q], [target], n, false);
+    assert.equal(analyse(full).mixed, 0.3);
+    assert.deepEqual(analyse(compact), analyse(full));
+  }
+});
+
 test("a mix is found where quality trimming cut the read", () => {
   // The read was trimmed before the region, but its bases go on past the alignment.
   const q = ratios(j => (j >= 100 && j < 130 && j % 3 ? 0.7 : undefined));

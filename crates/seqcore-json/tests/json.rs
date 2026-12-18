@@ -146,6 +146,49 @@ fn align_json_answers_with_the_interface_field_names() {
 }
 
 #[test]
+fn long_references_keep_trace_positions_without_full_display_strings() {
+    let reference = genbank_sequence("e2e/pUC19-annotated.gb");
+    let sequence = format!("{}{}{}{}", &reference[..80], "T".repeat(30), &reference[80..180], &reference[188..300]);
+    let run = |n: usize| {
+        let request = json!({
+            "reference": format!("{}{}", reference, "N".repeat(n - reference.len())),
+            "circular": false,
+            "reads": [
+                {"name": "trace", "sequence": sequence, "hasTrace": true},
+                {"name": "plain", "sequence": sequence}
+            ]
+        });
+        serde_json::from_str::<Value>(&align_json(&request.to_string())).unwrap()
+    };
+    let full = run(250_000);
+    let compact = run(250_001);
+    let shown = &full["reads"][0]["segments"][0];
+    let hidden = &compact["reads"][0]["segments"][0];
+    assert!(shown.get("tracePositions").is_none());
+    assert_eq!(hidden["gappedReference"], "");
+    assert_eq!(hidden["gappedRead"], "");
+    assert!(compact["reads"][1]["segments"][0].get("tracePositions").is_none());
+    let positions = hidden["tracePositions"].as_array().unwrap();
+    assert_eq!(positions.len(), 300);
+    assert_eq!(positions[100], 130);
+    assert_eq!(positions[200], 222);
+    let mut j = 0;
+    let mut expected = Vec::new();
+    for (r, q) in shown["gappedReference"].as_str().unwrap().bytes().zip(shown["gappedRead"].as_str().unwrap().bytes()) {
+        if expected.len() == positions.len() {
+            break;
+        }
+        if r != b'-' {
+            expected.push(json!(j));
+        }
+        if q != b'-' {
+            j += 1;
+        }
+    }
+    assert_eq!(*positions, expected);
+}
+
+#[test]
 fn detect_json_answers_with_the_interface_field_names() {
     let request = json!({
         "sequence": genbank_sequence("e2e/pUC19-annotated.gb"),

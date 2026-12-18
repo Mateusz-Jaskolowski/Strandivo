@@ -64,8 +64,9 @@ function readMap(r: ReadResult, ratios: ArrayLike<number>, n: number, circular: 
   const aligned = new Int32Array(n).fill(-1);
   for (const s of r.segments) {
     if (!s.gappedReference) {
-      // Without display strings (long references), assume no gaps.
-      for (let p = s.refFrom; p < s.refTo; p++) aligned[p] = Math.min(s.readTo - 1, s.readFrom + p - s.refFrom);
+      // The display limit must not change which peak belongs to a position.
+      if (!s.tracePositions || s.tracePositions.length !== s.refTo - s.refFrom) return null;
+      aligned.set(s.tracePositions, s.refFrom);
       continue;
     }
     let p = 0;
@@ -116,6 +117,7 @@ export function clonePeaks(clone: CloneResult, results: ReadResult[], ratios: (A
     if (!r || r.status !== "aligned") continue;
     const m = q ? readMap(r, q, n, circular) : null;
     if (!m) {
+      if (q) continue; // Missing trace coordinates are not evidence of clean peaks.
       for (const s of r.segments) for (let p = s.refFrom; p < s.refTo; p++) state[p] = 2;
       continue;
     }

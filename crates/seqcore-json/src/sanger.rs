@@ -76,6 +76,8 @@ pub struct SegmentDto {
     pub ref_to: usize,
     pub gapped_reference: String,
     pub gapped_read: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub trace_positions: Vec<usize>,
 }
 
 #[derive(Serialize)]
@@ -298,6 +300,7 @@ pub fn align(req: AlignRequest) -> AlignResponse {
                     ref_to: s.ref_to,
                     gapped_reference: s.gapped_reference,
                     gapped_read: s.gapped_read,
+                    trace_positions: s.trace_positions,
                 })
                 .collect(),
             long_read: r.long_read,

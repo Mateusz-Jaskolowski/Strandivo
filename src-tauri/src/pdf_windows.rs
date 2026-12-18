@@ -38,7 +38,7 @@ pub fn start(
         let settings = env6.CreatePrintSettings().map_err(text)?;
         settings.SetPageWidth(width_in).map_err(text)?;
         settings.SetPageHeight(height_in).map_err(text)?;
-        // The sheet's `@page { margin: 9.5mm }` sets the margins.
+        // Expect the sheet's 9.5 mm @page margins to apply. Still unverified in WebView2.
         settings.SetMarginTop(0.0).map_err(text)?;
         settings.SetMarginBottom(0.0).map_err(text)?;
         settings.SetMarginLeft(0.0).map_err(text)?;

@@ -235,7 +235,10 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&text).unwrap();
         // The message as the panic gave it: the page removes the path before showing it.
         assert_eq!(v["message"], "Could not read /Users/anna/Lab plasmids/pSecret.gb");
-        assert_eq!(v["location"].as_str().unwrap().rsplit_once(':').unwrap().0, format!("src/crash.rs:{line}"));
+        // The compiler supplies the same platform-specific path to file!() and the panic hook.
+        let (source, column) = v["location"].as_str().unwrap().rsplit_once(':').unwrap();
+        assert_eq!(source, format!("{}:{line}", file!()));
+        assert!(column.parse::<u32>().unwrap() > 0);
         assert_eq!(v["thread"], "worker");
         assert_eq!(v["os"], std::env::consts::OS);
         assert!(v["time"].as_u64().unwrap() > 1_700_000_000);

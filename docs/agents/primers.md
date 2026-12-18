@@ -206,17 +206,21 @@ and CI checks that they exist.
   printed, copied or saved (once a path is chosen), never on Cancel. Print… goes through
   `printWindow()` to `print_window` (wry's print) or `window.print()` in a browser; Save as
   PDF… (desktop only) through `saveWindowPdf()` to `src-tauri/src/pdf.rs`, which writes
-  beside the destination under a hidden name of the export's own and moves the file in once
-  it holds something. After 2 minutes without an answer it stops waiting and says nothing
-  was saved: the job may go on, but a late answer only removes its file, which no retry
-  shares. Its engines: WKWebView run modally
+  beside the destination under a dot-prefixed name of the export's own (hidden on
+  macOS and Linux, visible on Windows) and moves the file in once it holds something.
+  After 2 minutes without an answer it stops waiting and says nothing was saved.
+  The job may go on, but a late answer only removes its own file.
+  An interrupted app or a failure to start cleanup can leave that file behind.
+  Skip existing names on retry. Age alone cannot tell whether another writer is done.
+  The macOS engine runs WKWebView modally
   (`src-tauri/src/pdf_macos.rs`; measured by the author on 21 Nov 2026 with a small wry
   program that is not in the repository: A4 and Letter at their sizes, 9.5 mm margins, the
-  main thread free), WebView2's `PrintToPdf` (`src-tauri/src/pdf_windows.rs`; type-checked
+  main thread free). Windows uses WebView2’s `PrintToPdf` (`src-tauri/src/pdf_windows.rs`, type-checked
   by the author against the locked webview2-com and windows-core outside the repository,
-  compiled by CI's Windows job in `.github/workflows/checks.yml`, never run), and WebKitGTK
-  printing to the file printer, named as GTK's translations name it (not yet tried). No
-  test runs a native engine (the e2e stands in for printing and PDF export with hooks, see
+  compiled by CI's Windows job in `.github/workflows/checks.yml`, which also tests file
+  replacement under a lock). WebView2 printing and the expected 9.5 mm margins remain
+  unverified. On Linux, WebKitGTK assumes the file printer uses GTK’s translated name.
+  This also needs checking. The e2e uses hooks for printing and PDF export (see
   AGENTS.md's "Checking work"), so a smoke test of each engine is left for later. The sheet
   has no footer: one ran onto a second US Letter page in WebKit, which sets type taller than
   Chromium, so the snapshot note and the export date ride on the header's kicker and

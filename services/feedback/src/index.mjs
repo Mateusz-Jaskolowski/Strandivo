@@ -331,6 +331,29 @@ async function sendWithBinding(env, raw) {
  */
 const wellFormed = text => text.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g, pair => (pair.length === 2 ? pair : "\uFFFD"));
 
+/** Content-Length can be absent. Stop at the first chunk over the byte limit. */
+async function readReport(body) {
+  if (!body) return "";
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      bytes += value.byteLength;
+      if (bytes > MAX_BYTES) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export async function handle(request, env, deps = {}) {
   const fetchFn = deps.fetch ?? fetch;
   const sendMail = deps.sendMail ?? sendWithBinding;
@@ -348,10 +371,10 @@ export async function handle(request, env, deps = {}) {
     if (!success) return answer(429, { error: "Too many reports from this network just now." });
   }
 
-  const text = await request.text();
-  if (text.length > MAX_BYTES) return answer(413, { error: "The report is too big." });
   let report;
   try {
+    const text = await readReport(request.body);
+    if (text === null) return answer(413, { error: "The report is too big." });
     report = JSON.parse(text, (_key, value) => (typeof value === "string" ? wellFormed(value) : value));
   } catch {
     return answer(400, { error: "The report isn't JSON." });

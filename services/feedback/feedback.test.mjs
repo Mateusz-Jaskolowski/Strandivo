@@ -67,7 +67,9 @@ function service({ github = { status: 201, body: { number: 42, html_url: "https:
   const fullEnv = { ...appEnv, MAINTAINER_EMAIL: "maintainer@example.org", LIMITER: limiter, ...env };
   const send = (body, headers = {}) =>
     handle(new Request("https://feedback.strandivo.com/report", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: typeof body === "string" ? body : JSON.stringify(body) }), fullEnv, deps);
-  return { calls, send };
+  const stream = (body, headers = {}) =>
+    handle(new Request("https://feedback.strandivo.com/report", { method: "POST", headers: { "content-type": "application/json", ...headers }, body, duplex: "half" }), fullEnv, deps);
+  return { calls, send, stream };
 }
 
 test("a report becomes an issue, and the answer is its number", async () => {
@@ -110,6 +112,55 @@ test("an email that can't be sent doesn't lose the issue", async () => {
     const res = await s.send({ ...report, email: "anna@lab.example.org" });
     assert.deepEqual(await res.json(), { number: 42, emailed: false });
   }
+});
+
+test("the body limit counts bytes even with no length or an understated length", async () => {
+  const db = counts();
+  const { calls, stream } = service({ env: { COUNTS: db } });
+  const json = Buffer.from(JSON.stringify({ ...report, summary: "Żółw 🐢" }));
+  const padded = Buffer.alloc(MAX_BYTES, " ");
+  json.copy(padded);
+  for (const headers of [{}, { "content-length": "10" }]) {
+    let cancelled = false;
+    let pulls = 0;
+    const body = new ReadableStream({
+      pull(controller) {
+        if (++pulls === 1) controller.enqueue(padded);
+        else if (pulls === 2) controller.enqueue(Buffer.from(" "));
+        else controller.close();
+      },
+      cancel() { cancelled = true; }
+    }, { highWaterMark: 0 });
+    const response = await stream(body, headers);
+    assert.equal(response.status, 413);
+    assert.equal(pulls, 2);
+    assert.ok(cancelled);
+    assert.equal(body.locked, false);
+  }
+  assert.deepEqual(db.rows(), []);
+  assert.equal(calls.github.length + calls.tokens.length + calls.mail.length, 0);
+
+  // Split the emoji across chunks, and keep the total at the exact byte limit.
+  const split = json.indexOf("🐢") + 1;
+  const exact = new ReadableStream({
+    start(controller) {
+      controller.enqueue(padded.subarray(0, split));
+      controller.enqueue(padded.subarray(split));
+      controller.close();
+    }
+  });
+  assert.equal((await stream(exact)).status, 200);
+  assert.equal(calls.github[0].body.title, "Żółw 🐢");
+});
+
+test("an interrupted or empty body cannot use a daily slot", async () => {
+  const db = counts();
+  const { stream, calls } = service({ env: { COUNTS: db } });
+  const interrupted = new ReadableStream({ start(controller) { controller.error(new Error("interrupted")); } });
+  assert.equal((await stream(interrupted)).status, 400);
+  assert.equal((await stream(null)).status, 400);
+  assert.deepEqual(db.rows(), []);
+  assert.equal(calls.github.length + calls.tokens.length + calls.mail.length, 0);
 });
 
 test("only a sound report is filed", async () => {

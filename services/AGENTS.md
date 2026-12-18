@@ -31,7 +31,9 @@ and CI checks that they exist.
   which takes only PKCS#8, so GitHub's PKCS#1 key is wrapped in code) and swaps it for an
   installation token narrowed to this repository's issues. With no logs to look in, a
   report GitHub turns down gets the maintainer an email with GitHub's reason and nothing
-  from the report (`failureEmail`). As anyone can send reports, a D1 database
+  from the report (`failureEmail`). Enforce `MAX_BYTES` on the incoming stream before
+  parsing JSON or counting a report. Content-Length alone cannot enforce the limit.
+  As anyone can send reports, a D1 database
   (`services/feedback/schema.sql`) keeps two numbers a day, reports and refusals, and
   nothing else. Past `DAILY_REPORTS` reports less refusals, the Worker answers 503 and
   emails the maintainer when the day fills (`limitEmail`); past `DAILY_FAILURES` refusals

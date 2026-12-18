@@ -4,9 +4,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ReadSet } from "../sanger/readSet.ts";
+import { loadSettings } from "../settings.ts";
 
 const file = { name: "read.fa", path: "/read.fa", bytes: new TextEncoder().encode(">read\nACGT\n") };
-const reference = () => ({ name: "test", sequence: "ACGT", circular: false, features: [], version: "1" });
+const reference = () => ({ name: "test", sequence: "ACGT", circular: false, features: [] });
 
 for (const fails of [false, true]) {
   test(`closing a tab ignores a late alignment ${fails ? "failure" : "result"} and cancels the queued run`, async t => {
@@ -129,9 +130,9 @@ for (const fails of [false, true]) {
     reads.onChange(() => published.push(...(reads.summary()?.readNames ?? [])));
     const adding = reads.addFiles([file]);
     await started;
-    for (const version of ["2", "3"]) {
-      Object.assign(ref, { version, sequence: version === "2" ? "ACTT" : "ACTG" });
-      reads.referenceChanged(true);
+    for (const sequence of ["ACTT", "ACTG"]) {
+      ref.sequence = sequence;
+      reads.invalidate(true);
     }
     release();
     await adding;
@@ -151,14 +152,55 @@ test("a hidden reference edit clears summaries immediately and waits for Reads t
   });
   await reads.addFiles([file]);
   assert.equal(reads.summary()?.aligned, 1);
-  Object.assign(ref, { sequence: "ACTT", version: "2" });
-  reads.referenceChanged(false);
+  ref.sequence = "ACTT";
+  reads.invalidate(false);
   assert.equal(reads.summary(), null);
   assert.equal(reads.clones.length, 0);
   assert.equal(calls, 1);
   await reads.refreshIfStale();
   assert.deepEqual(reads.summary()?.readNames, ["ACTT"]);
   assert.equal(calls, 2);
+});
+
+test("hidden settings changes clear results and refresh just once on return", async t => {
+  const reads = new ReadSet(reference);
+  const settings = loadSettings();
+  let calls = 0;
+  mockAlignment(t, async () => alignedTo(String(++calls)));
+  await reads.addFiles([file]);
+  reads.applySettings(settings, false);
+  assert.equal(reads.summary()?.aligned, 1);
+  settings.minQuality++;
+  reads.applySettings(settings, false);
+  assert.equal(reads.summary(), null);
+  assert.equal(reads.clones.length, 0);
+  settings.trimCutoff = 0.01;
+  reads.applySettings(settings, false);
+  assert.equal(calls, 1);
+  await reads.refreshIfStale();
+  await reads.refreshIfStale();
+  assert.equal(calls, 2);
+  assert.deepEqual(reads.summary()?.readNames, ["2"]);
+  settings.amberAsQ = !settings.amberAsQ;
+  reads.applySettings(settings, true);
+  assert.equal(calls, 3);
+});
+
+test("a hidden settings change discards a pending reply and cancels the queued refresh", async t => {
+  const reads = new ReadSet(reference);
+  const settings = loadSettings();
+  let calls = 0;
+  mockAlignment(t, async () => alignedTo(String(++calls)));
+  await reads.addFiles([file]);
+  const pending = reads.run();
+  reads.applySettings({ ...settings, trimCutoff: 0.01 }, true);
+  reads.applySettings({ ...settings, amberAsQ: !settings.amberAsQ }, false);
+  await pending;
+  assert.equal(calls, 2);
+  assert.equal(reads.summary(), null);
+  assert.equal(reads.stale, true);
+  await reads.refreshIfStale();
+  assert.deepEqual(reads.summary()?.readNames, ["3"]);
 });
 
 test("a failed regroup keeps the new group for retry but none of the old results", async t => {

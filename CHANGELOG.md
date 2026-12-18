@@ -60,6 +60,8 @@ with Unreleased's notes and leaves them where they are.
 - Long repeats that match exactly no longer appear as a large deletion and insertion.
   If a stretch is too large to align reliably, Strandivo flags the read and leaves
   it out of the consensus.
+- After you change read quality, trimming or amber suppression, only the visible
+  Reads tab updates right away. Other files wait until you open Reads.
 - Reads now updates after an edit or Undo while the tab is open. Info hides the
   previous results until the reads align again.
 - Closing a file while reads are loading or aligning stops late errors and keeps the

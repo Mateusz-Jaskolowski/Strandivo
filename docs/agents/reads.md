@@ -11,9 +11,10 @@ and CI checks that they exist.
 
 ## Conventions
 
-- **Reference edits** invalidate results immediately, including on Undo and Redo.
-  Align again while Reads is visible, otherwise when it opens. A late reply for an
-  earlier reference or a superseded request must never reach the views.
+- **Reference edits** (including Undo and Redo) and changes to read quality, trimming
+  or amber suppression invalidate results immediately. Align again while Reads is
+  visible in the active file, otherwise when it opens. A late reply for an earlier
+  reference or earlier settings must never reach the views.
 - **Clones**: reads of one clone (forward and reverse, or several primers) are checked
   together. `src/lib/clones.ts` guesses clones from the reads' names, taken all together;
   a read the user moves (the clone picker in the inspector, the menu or dragging) keeps

@@ -510,6 +510,30 @@ async function main(outDir) {
     check("A failed alignment shows the error and removes the old results", await s.waitFor(`${readsReady(6)} && document.querySelector('.sv-reads-cov [role=alert]')?.textContent.includes('Interrupted for test') && !document.querySelector('.sv-clonetab tbody tr')`, 5000));
     await s.click("//*[contains(@class,'sv-reads-cov')]//button[normalize-space()='Retry']");
     check("Retry restores the results for the same reads", await s.waitFor(a06Shows("W163Q"), 30000));
+    // Both a file behind Home and the active file on Info must wait for Reads.
+    for (const home of [true, false]) {
+      const hiddenCalls = await s.execAsync(`
+        const w = window.__strandivo;
+        const tab = w.activeTab();
+        const home = arguments[0];
+        if (home) w.showHome();
+        else w.setView("info");
+        let calls = 0;
+        window.__strandivoAlign = async () => { calls++; throw new Error("Hidden refresh"); };
+        w.saveSettings({ amberAsQ: !home }).then(() => {
+          delete window.__strandivoAlign;
+          if (home) w.showTab(tab);
+          else w.setView("reads");
+          done(calls);
+        });
+      `, home);
+      const where = home ? "Home" : "Info";
+      check(`Changing settings on ${where} starts no alignment`, hiddenCalls === 0, String(hiddenCalls));
+      const ready = await s.waitFor(`${readsReady(6)} && document.querySelector('.sv-clonetab tbody tr') !== null`, 30000);
+      const actual = ready ? row(await s.exec(rowsOf), "A06_bla")[4] : null;
+      const expected = home ? row(rows, "A06_bla")[4] : amber[4];
+      check(`Returning from ${where} shows results with the new settings`, !!actual && actual === expected, String(actual));
+    }
     // The quality setting's Change link opens Settings at its tab, over the file.
     await s.click("//*[contains(@class,'sv-reads-list-foot')]//button[normalize-space()='Change']");
     const linkedTab = (await s.waitFor("document.querySelector('.sv-panel-settings .ps-settings')", 5000))

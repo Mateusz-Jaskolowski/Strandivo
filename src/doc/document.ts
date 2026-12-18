@@ -234,7 +234,7 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
     }
     return out;
   };
-  let dataVersion = 0;
+  const readsVisible = () => tab === "reads" && app.isConnected;
   let lastReference = store.data;
   store.subscribe(c => {
     if (!c.data) return;
@@ -242,8 +242,7 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
     const previous = lastReference;
     lastReference = d;
     if (previous.sequence === d.sequence && previous.circular === d.circular && previous.features === d.features) return;
-    dataVersion++;
-    reads.referenceChanged(tab === "reads" && app.isConnected);
+    reads.invalidate(readsVisible());
   });
 
   // A message about the last edit, with Undo while that edit is still the last one.
@@ -296,7 +295,7 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
   });
   const reads = new ReadSet(() => {
     const d = store.data;
-    return { name: d.name, sequence: d.sequence, circular: d.circular, features: legacyFeatures(d), version: String(dataVersion) };
+    return { name: d.name, sequence: d.sequence, circular: d.circular, features: legacyFeatures(d) };
   });
   // The dialogs opened for this file go with its tab (`setActive`, `dispose`).
   const dialogs = dialogGroup();
@@ -993,7 +992,7 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
       opts.set({});
       refreshStatus();
     }
-    reads.applySettings(next);
+    reads.applySettings(next, readsVisible());
     readsView.refresh();
     if (tab === "info") infoPanel.render();
   });

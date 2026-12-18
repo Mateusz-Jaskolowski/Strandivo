@@ -33,6 +33,8 @@ with Unreleased's notes and leaves them where they are.
   Sequencing, Plasmid info, and Updates and privacy, so each kind of setting is one click
   away instead of down a long page. It opens at the tab you used last, and the links to a
   setting from the Info and Reads tabs open the tab that has it.
+- When the reference is longer than 250,000 bases, an insertion or deletion
+  no longer shifts the peaks used to check for mixed clones.
 - In the Digest dialog, the cursor stays where you type when you search for an enzyme.
 - Home retries files it couldn’t read the next time it refreshes. If a folder is
   unavailable, its last file list stays visible and is marked as cached.

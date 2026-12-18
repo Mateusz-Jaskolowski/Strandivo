@@ -74,6 +74,8 @@ export interface Segment {
   refTo: number;
   gappedReference: string;
   gappedRead: string;
+  /** For traces without display strings, oriented read indices starting at refFrom. */
+  tracePositions?: number[];
 }
 
 export interface ReadResult {

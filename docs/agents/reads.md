@@ -92,7 +92,10 @@ and CI checks that they exist.
   every read with a trace has double peaks around them are left out (`leftOut`) and read
   as N, which drops a read's noisy ends. Peaks are looked at past quality trimming too,
   counting on from the alignment's ends, since trimming cuts a mix short. Thresholds come
-  from the library's real reads; change them only against those.
+  from the library's real reads; change them only against those. When the core leaves
+  out display strings for long references, traced segments keep `tracePositions`,
+  one oriented read index per covered reference base. Never infer a gap-free
+  alignment from the endpoints: even equal spans can hide offsetting gaps.
 - **Summary of clones** (`src/lib/cloneSummary.ts`, the Reads tab's Summary view): mixed and
   unaligned clones are only counted as such, since they say nothing about one plasmid.
   Identical clones count once for recurring mutations, transitions and transversions, and

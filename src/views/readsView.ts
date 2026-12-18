@@ -773,6 +773,9 @@ export class ReadsView {
     const n = this.ctx.store.data.sequence.length;
     if (!res) return h("span", { class: "sv-dim" }, r.running ? "Aligning…" : "Not aligned yet");
     if (res.status !== "aligned") return h("span", { class: "sv-dim" }, res.message || "Not aligned");
+    if (r.reads[i]?.peaks && res.segments.some(s => !s.gappedReference && s.tracePositions?.length !== s.refTo - s.refFrom)) {
+      return h("span", { class: "sv-text-warn" }, "Peak positions unavailable. This read couldn’t be checked for a mix.");
+    }
     const end = (res.refStart + res.refSpan - 1) % n;
     const where = `${fmt(res.refStart + 1)}–${fmt(end + 1)}`;
     if (res.wholePlasmid) {

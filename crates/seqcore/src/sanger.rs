@@ -160,6 +160,9 @@ pub struct Segment {
     pub gapped_reference: String,
     /// The read, padded with `-` to the same length as `gapped_reference`.
     pub gapped_read: String,
+    /// When display strings are omitted, a trace still needs the oriented read
+    /// position at each covered reference base (next position for deletions).
+    pub trace_positions: Vec<usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -690,7 +693,21 @@ pub fn align_read(reference: &Reference, read: &ReadInput, params: &Params) -> R
     let build_display = params.build_display;
     let finish = |seg: &Building, read_to: usize, ref_to: usize| -> Segment {
         if !build_display {
+            let mut trace_positions = Vec::new();
+            if read.has_trace {
+                trace_positions.reserve(ref_to - seg.ref_from);
+                let mut j = seg.read_from;
+                for (&rb, &qb) in seg.gref.iter().zip(&seg.gread) {
+                    if rb != b'-' {
+                        trace_positions.push(j.min(len - 1));
+                    }
+                    if qb != b'-' {
+                        j += 1;
+                    }
+                }
+            }
             return Segment {
+                trace_positions,
                 read_from: seg.read_from,
                 read_to,
                 ref_from: seg.ref_from,
@@ -714,6 +731,7 @@ pub fn align_read(reference: &Reference, read: &ReadInput, params: &Params) -> R
             ref_to,
             gapped_reference: String::from_utf8_lossy(&gapped_reference).into_owned(),
             gapped_read: String::from_utf8_lossy(&gapped_read).into_owned(),
+            trace_positions: Vec::new(),
         }
     };
 

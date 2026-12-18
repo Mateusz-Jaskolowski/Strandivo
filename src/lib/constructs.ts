@@ -8,7 +8,7 @@ import { detectFromFeatures } from "./labinfo.ts";
 
 export interface ConstructInfo {
   path: string;
-  /** Bytes, and modification time in ms: a file is read again only when either changes. */
+  /** Bytes, and modification time in ms: reused after a successful read while both match. */
   size: number;
   modified: number;
   /** The sequence's own name (LOCUS), which may differ from the file name. */

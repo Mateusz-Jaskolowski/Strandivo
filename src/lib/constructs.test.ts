@@ -51,3 +51,14 @@ test("search matches every word in the file name, contents, note and lab fields"
   assert.ok(matchesSearch(info, "made by Ana", "ana box"));
   assert.ok(!matchesSearch(info, "", "gfp ampr"));
 });
+
+test("a temporary read error is retried even if size and modification time haven't changed", async () => {
+  const { isCurrent } = await import("../constructLibrary.ts");
+  const info: ConstructInfo = {
+    path: "/lab/file.gb", size: 12, modified: 100, name: "file", length: 4, circular: false,
+    features: 0, contents: "", description: "", fields: {}
+  };
+  assert.equal(isCurrent({ ...info, error: "Busy" }, 12, 100, ""), false);
+  assert.equal(isCurrent(info, 12, 100, ""), true);
+  assert.equal(isCurrent({ ...info, detected: true, catalogVersion: "old" }, 12, 100, "new"), false);
+});

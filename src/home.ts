@@ -38,7 +38,6 @@ import { sortHeader } from "./ui/sortHead.ts";
 import { parseComments } from "./lib/labinfo.ts";
 import {
   cacheConstructs,
-  cachedConstruct,
   cachedConstructs,
   canKeepNote,
   constructNote,
@@ -279,7 +278,7 @@ export class Home {
     }
   }
 
-  /** Lists the folders and reads files that are new or changed since last time. */
+  /** Lists the folders, retries failed reads and reads new or changed files. */
   async scan() {
     const id = ++this.scanId;
     this.lastScan = Date.now();
@@ -302,14 +301,23 @@ export class Home {
     if (id !== this.scanId) return;
     this.folderErrors = errors;
     this.locked = locked;
-    const before = new Map(this.infos.map(i => [i.path, i]));
-    // A folder the browser asks about first shows what was read from it last time.
-    const known: ConstructInfo[] = cachedConstructs().filter(i => !listed.has(i.path) && [...locked].some(f => subfolderOf(i.path, f) !== null));
+    // A failed listing says nothing about deletions. Keep cached rows unless another
+    // library folder covering the same path was listed successfully.
+    const before = new Map(cachedConstructs().map(i => [i.path, i]));
+    for (const info of this.infos) before.set(info.path, info);
+    const unavailable = new Set([...locked, ...errors.keys()]);
+    const known: ConstructInfo[] = [];
+    if (unavailable.size) {
+      for (const info of before.values()) {
+        if (listed.has(info.path)) continue;
+        const parents = folders.filter(f => subfolderOf(info.path, f) !== null);
+        if (parents.length && parents.every(f => unavailable.has(f))) known.push(info);
+      }
+    }
     const toRead: ListedFile[] = [];
     for (const f of listed.values()) {
       const seen = before.get(f.path);
-      const hit = seen && isCurrent(seen, f.size, f.modified, catalog) ? seen : cachedConstruct(f.path, f.size, f.modified, catalog);
-      if (hit) known.push(hit);
+      if (seen && isCurrent(seen, f.size, f.modified, catalog)) known.push(seen);
       else toRead.push(f);
     }
     this.infos = known;
@@ -342,7 +350,7 @@ export class Home {
           { class: "sv-home-folder", title: error ? `${shownPath(folder)}\n${error}` : locked ? `${shownPath(folder)}\nAllow access to read this folder again.` : shownPath(folder) },
           iconSvg(error ? "warn" : "folder", 14),
           h("span", { class: "sv-home-folder-name" }, basename(folder) || folder),
-          locked ? this.allowButton([folder]) : h("span", { class: "sv-count" }, error ? "not found" : String(count)),
+          locked ? this.allowButton([folder]) : h("span", { class: "sv-count" }, error ? "unavailable" : String(count)),
           h("button", { type: "button", class: "sv-icon-btn sv-icon-btn-small", "aria-label": `Remove ${basename(folder)} from the library`, title: "Remove from the library (the files stay)", onclick: () => this.removeFolder(folder) }, iconSvg("x", 12))
         );
       }),
@@ -395,7 +403,7 @@ export class Home {
       return;
     }
     const note = keepsFolders ? "" : h("p", { class: "sv-small sv-dim sv-home-note-line" }, NO_FOLDERS);
-    if (!shown.length && !this.locked.size) {
+    if (!shown.length && !this.locked.size && !this.folderErrors.size) {
       const text = this.progress ? "Reading files…" : this.query ? `No construct matches “${this.query.trim()}”.` : "No sequence files in these folders yet.";
       this.list.replaceChildren(note, h("div", { class: "sv-empty" }, text));
       return;
@@ -409,7 +417,8 @@ export class Home {
     for (const folder of folders) {
       const mine = shown.filter(i => !placed.has(i.path) && subfolderOf(i.path, folder) !== null);
       const locked = this.locked.has(folder);
-      if (!mine.length && !locked) continue;
+      const failed = this.folderErrors.has(folder);
+      if (!mine.length && !locked && !failed) continue;
       mine.forEach(i => placed.add(i.path));
       // A browser's key (src/webFiles.ts) has no place on disk to show.
       const where = isBrowserKey(folder) ? "" : dirname(folder);
@@ -422,6 +431,7 @@ export class Home {
             { colspan: "5", scope: "colgroup", title: shownPath(folder) },
             basename(folder) || folder,
             where ? h("span", { class: "sv-dim" }, ` ${where}`) : "",
+            failed ? h("span", { class: "sv-home-locked sv-text-warn" }, mine.length ? "Couldn’t refresh this folder. Showing cached files." : "Couldn’t refresh this folder.") : "",
             locked ? h("span", { class: "sv-home-locked" }, h("span", { class: "sv-dim" }, mine.length ? "Showing cached files — allow access to refresh." : "Allow access to read this folder again."), this.allowButton([folder])) : ""
           )
         )

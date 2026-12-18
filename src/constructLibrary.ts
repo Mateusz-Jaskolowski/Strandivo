@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // The construct library behind Home: the folders of plasmid files it lists, what was read
-// from each file (so only new or changed files are read again), and the short notes typed
-// on Home. Kept in this app's local storage, like the settings and the primer library;
+// from each file and the short notes typed on Home. Kept in this app's local storage,
+// like the settings and the primer library;
 // the files themselves stay where they are.
 
 import type { ConstructInfo } from "./lib/constructs.ts";
@@ -41,19 +41,13 @@ export function setLibraryFolders(folders: string[]) {
 }
 
 /**
- * What was read from the file last time, if nothing has changed since. `catalog` is the
+ * Retry read errors even when file metadata is unchanged. `catalog` is the
  * parts catalog's current fingerprint: a construct whose contents came from detection is
  * read again when the catalog has moved on, since a newer catalog may find more. Raising
  * CACHE_VERSION alone would only do that once.
  */
-export function cachedConstruct(path: string, size: number, modified: number, catalog = ""): ConstructInfo | null {
-  const hit = cachedItems()[path];
-  return hit && isCurrent(hit, size, modified, catalog) ? hit : null;
-}
-
-/** Whether what was read from a file still stands: it hasn't changed, nor has the catalog that named its parts. */
 export function isCurrent(info: ConstructInfo, size: number, modified: number, catalog: string): boolean {
-  return info.size === size && info.modified === modified && !(info.detected && info.catalogVersion !== catalog);
+  return info.error === undefined && info.size === size && info.modified === modified && !(info.detected && info.catalogVersion !== catalog);
 }
 
 function cachedItems(): Record<string, ConstructInfo> {
@@ -61,7 +55,7 @@ function cachedItems(): Record<string, ConstructInfo> {
   return cache.v === CACHE_VERSION && cache.items ? cache.items : {};
 }
 
-/** Everything read last time: shown for a folder a browser wants to ask about again before it is read. */
+/** The last scan, including rows for folders temporarily unavailable. */
 export const cachedConstructs = (): ConstructInfo[] => Object.values(cachedItems());
 
 /** A browser's key for a file held only for the visit (src/webFiles.ts) leads nowhere later. */

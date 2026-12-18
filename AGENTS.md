@@ -338,7 +338,9 @@ when it reads files there; the ones in `docs/agents/` are read when the task nee
   anything else is a URL. Only a handle can be written over (`canSaveInPlace`), so
   elsewhere Save is Save As and a save is a download. Show a key with `shownPath` (its
   place in its folder, or its name), never the key itself. Nothing that lasts (recent
-  files, remembered reads, Home's cache and notes) keeps an `upload:` key. A browser may
+  files, remembered reads, Home's cache and notes) keeps an `upload:` key. Map rotation
+  and dismissing the detection offer stay in page memory for uploads, since a reload can
+  give the same key to a different file. A browser may
   ask again before a kept handle is read, and lets a page ask only from a click, so Home
   offers "Allow access…" for such a folder and a file's remembered reads wait behind a
   strip (`filesNeedingAccess`); code that reads kept keys without a click must check

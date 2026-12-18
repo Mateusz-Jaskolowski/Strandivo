@@ -23,6 +23,8 @@ with Unreleased's notes and leaves them where they are.
   release.
 - After Select All, reverse-complementing a plasmid now keeps features and primers
   that cross the origin on the correct bases.
+- In a browser, a new upload no longer inherits a previous upload’s map rotation
+  or hides the offer to look for features because you dismissed it on another file.
 - **Settings in tabs.** Settings is split into General, Maps and sequences, Primers,
   Sequencing, Plasmid info, and Updates and privacy, so each kind of setting is one click
   away instead of down a long page. It opens at the tab you used last, and the links to a

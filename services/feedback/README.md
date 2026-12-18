@@ -22,7 +22,9 @@ flood, as an app can't keep a secret and anyone can send a report:
 - Cloudflare's rate limiter holds each network to 5 reports a minute, an IPv6 network
   being the first 64 bits of the address.
 - An attached file is named `.gb` in the email, whatever the report called it, so it never
-  opens as a web page or a script.
+  opens as a web page or a script. The email uses underscores for unsafe characters
+  in the attachment name. The app and Worker reject control characters and invisible
+  formatting marks in reply addresses so an address is never silently rewritten.
 - Half of a character cut in two (half an emoji), which JSON can carry but GitHub may
   not take, becomes � in the issue and the email.
 

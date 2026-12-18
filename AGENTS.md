@@ -436,9 +436,9 @@ when it reads files there; the ones in `docs/agents/` are read when the task nee
   app's save dialog either (`window.__strandivoSavePath` returns a real path on disk when
   the test wants the file written and reopened).
 - **Checks** (`.github/workflows/checks.yml`) runs on every pull request and push to
-  `main`, on Linux, with clippy on Windows beside it, as the shell has code only Windows
-  compiles (WebView2's PDF export); macOS's own code compiles only on a Mac, so build there
-  after changing it. It skips a change to only docs, Markdown, the website or
+  `main`, on Linux. Windows runs clippy and the shell tests too, including file replacement
+  under a lock. That compiles WebView2's PDF export without running the native print engine.
+  macOS's own code compiles only on a Mac, so build there after changing it. It skips a change to only docs, Markdown, the website or
   `CITATION.cff` (its `paths-ignore`; keep the two lists, and the rule above, the same).
   The guide and header checks run apart, on every change
   (`.github/workflows/quick-checks.yml`), as a docs change is what breaks the guide's

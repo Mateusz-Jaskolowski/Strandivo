@@ -5,8 +5,8 @@ name: Checks
 # version, then clicks through the app on a virtual display with WebDriver (e2e/run.mjs)
 # and the browser version in headless Chrome (e2e/web.mjs). Screenshots and reports go to
 # the `e2e-results` branch, the browser version's under web/, or for a pull request from a
-# fork (whose token can't push) to the run's artifacts. A second job only lints the shell
-# on Windows, so code only Windows compiles is compiled. Installers are built by build.yml,
+# fork (whose token can't push) to the run's artifacts. A second job lints and tests the shell
+# on Windows, including file replacement and locking. Installers are built by build.yml,
 # for a version tag.
 #
 # A change to nothing but docs or the website skips it: none of those reach the app, and
@@ -193,10 +193,10 @@ jobs:
           if-no-files-found: ignore
 
   # The shell has code only Windows compiles (native PDF export through WebView2), which the
-  # Linux job never sees, and an earlier version of it didn't compile there. Linting it on
-  # Windows compiles it, tests included, without building or running the app.
+  # Linux job never sees, and an earlier version of it didn't compile there. Run the shell tests too so
+  # replacing a locked file is checked against the Windows filesystem.
   windows:
-    name: Windows shell compiles
+    name: Windows shell lint and tests
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -217,3 +217,8 @@ jobs:
           ANNOTATE_WARNINGS: "^(warning|error)"
         working-directory: src-tauri
         run: ../.github/scripts/run.sh "Windows shell lint" cargo clippy --all-targets --locked
+
+      - name: Test desktop shell on Windows
+        shell: bash
+        working-directory: src-tauri
+        run: ../.github/scripts/run.sh "Windows shell tests" cargo test --lib --locked

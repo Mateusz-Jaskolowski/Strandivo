@@ -29,7 +29,7 @@ mod pdf_windows;
 
 /// How long to wait for the engine to say it has finished. Stopping the wait doesn't stop
 /// the operating system's job, but what it writes later never reaches the destination: it
-/// goes under the export's own hidden name and is removed when the engine answers.
+/// goes to a dot-prefixed file (hidden on macOS and Linux) until the engine answers.
 const FINISH_WITHIN: Duration = Duration::from_secs(120);
 const TIMED_OUT: &str = "No answer from the system after 2 minutes, so Strandivo stopped waiting. Nothing was saved.";
 
@@ -85,12 +85,23 @@ fn destination(path: &str) -> Result<PathBuf, String> {
 /// Counts this run's exports, so each has a staging file of its own.
 static EXPORTS: AtomicU64 = AtomicU64::new(0);
 
-/// Where the engine writes before the file is moved into place: beside it, hidden, like
-/// `write_atomically`'s temporary file. The name is this export's own (the process and the
-/// export's number), so a job that answers late never meets a later export of the same file.
-fn staging_path(target: &Path, export: u64) -> PathBuf {
-    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "plan.pdf".into());
-    target.with_file_name(format!(".{name}.{}-{export}.saving", std::process::id()))
+/// Each export gets a dot-prefixed name beside its target (hidden on macOS and Linux).
+/// A late job can write after a retry. Skip existing names even if a process ID was reused.
+fn next_staging_path(target: &Path) -> Result<PathBuf, String> {
+    available_staging_path(target, &EXPORTS)
+}
+
+fn available_staging_path(target: &Path, counter: &AtomicU64) -> Result<PathBuf, String> {
+    let name = target.file_name().ok_or("The destination needs a file name.")?.to_string_lossy();
+    loop {
+        let export = counter.fetch_add(1, Ordering::Relaxed);
+        let staging = target.with_file_name(format!(".{name}.{}-{export}.saving", std::process::id()));
+        match std::fs::symlink_metadata(&staging) {
+            Ok(_) => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(staging),
+            Err(e) => return Err(format!("Could not check the temporary file: {e}.")),
+        }
+    }
 }
 
 /// What the engine said, or that it said nothing in time.
@@ -98,11 +109,11 @@ fn staging_path(target: &Path, export: u64) -> PathBuf {
 enum Outcome {
     Done,
     Failed(String),
-    TimedOut,
+    TimedOut(Option<std::thread::JoinHandle<()>>),
 }
 
 /// Moves a finished PDF into place, or clears what a failed one left. After a timeout the
-/// engine may still be writing, so its file is left for `clear_when_answered`.
+/// engine may still be writing, so only the thread waiting for its answer can clean up.
 fn finish(outcome: Outcome, staging: &Path, target: &Path) -> Result<(), String> {
     match outcome {
         Outcome::Done => {}
@@ -110,27 +121,39 @@ fn finish(outcome: Outcome, staging: &Path, target: &Path) -> Result<(), String>
             let _ = std::fs::remove_file(staging);
             return Err(e);
         }
-        Outcome::TimedOut => return Err(TIMED_OUT.into()),
+        Outcome::TimedOut(cleanup) => {
+            drop(cleanup); // Detach the late cleanup without waiting for the engine again.
+            return Err(TIMED_OUT.into());
+        }
     }
     let written = std::fs::metadata(staging).map(|m| m.is_file() && m.len() > 0).unwrap_or(false);
     if !written {
         let _ = std::fs::remove_file(staging);
         return Err("The system finished without writing the file.".into());
     }
-    // The finished PDF goes too, as `write_atomically`'s does: exporting again takes seconds.
+    // Do not leave a second copy beside the destination if replacement fails.
     std::fs::rename(staging, target).map_err(|e| {
         let _ = std::fs::remove_file(staging);
-        format!("The PDF was made but couldn't be put in place: {e}. If the file is open in another program, close it and save again.")
+        let advice = if cfg!(windows) { " If another program has the file open, close it and try again." } else { "" };
+        format!("Could not move the file into place.{advice} {e}.")
     })
 }
 
-/// After a timeout, waits on another thread for the engine's late answer (or for it to drop
-/// its sender) and removes whatever it wrote, as the person was told nothing was saved.
-fn clear_when_answered(rx: mpsc::Receiver<Result<(), String>>, staging: PathBuf) -> std::thread::JoinHandle<()> {
-    std::thread::spawn(move || {
-        let _ = rx.recv();
-        let _ = std::fs::remove_file(&staging);
-    })
+/// The engine still owns the file on timeout. Wait for a late answer or a dropped
+/// sender off the main thread. If a thread cannot start, leave the file alone.
+fn wait_for_export(rx: mpsc::Receiver<Result<(), String>>, staging: PathBuf, wait: Duration) -> Outcome {
+    match rx.recv_timeout(wait) {
+        Ok(Ok(())) => Outcome::Done,
+        Ok(Err(e)) => Outcome::Failed(e),
+        Err(mpsc::RecvTimeoutError::Disconnected) => Outcome::Failed("The export stopped without finishing.".into()),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            let cleanup = std::thread::Builder::new().spawn(move || {
+                let _ = rx.recv();
+                let _ = std::fs::remove_file(staging);
+            });
+            Outcome::TimedOut(cleanup.ok())
+        }
+    }
 }
 
 /// `async` on purpose: Tauri runs a plain `fn` command on the main thread (the `async`
@@ -140,27 +163,16 @@ fn clear_when_answered(rx: mpsc::Receiver<Result<(), String>>, staging: PathBuf)
 pub async fn save_window_pdf(window: tauri::WebviewWindow, path: String, paper: String) -> Result<(), String> {
     let spec = paper_spec(&paper)?;
     let target = destination(&path)?;
-    let staging = staging_path(&target, EXPORTS.fetch_add(1, Ordering::Relaxed));
-    // Only a run of the app that ended mid-export, with the same process number, could have
-    // left a file under this name, and it would pass for this export's output.
-    let _ = std::fs::remove_file(&staging);
+    let staging = next_staging_path(&target)?;
     let staging_text = staging.to_str().ok_or("The destination path isn't valid text.")?.to_string();
     let (tx, rx) = mpsc::channel::<Result<(), String>>();
 
     dispatch_pdf(window, staging_text, spec, tx)?;
 
     let late = staging.clone();
-    let outcome = tauri::async_runtime::spawn_blocking(move || match rx.recv_timeout(FINISH_WITHIN) {
-        Ok(Ok(())) => Outcome::Done,
-        Ok(Err(e)) => Outcome::Failed(e),
-        Err(mpsc::RecvTimeoutError::Timeout) => {
-            clear_when_answered(rx, late);
-            Outcome::TimedOut
-        }
-        Err(mpsc::RecvTimeoutError::Disconnected) => Outcome::Failed("The export stopped without finishing.".into()),
-    })
-    .await
-    .map_err(|e| format!("The export stopped: {e}"))?;
+    let outcome = tauri::async_runtime::spawn_blocking(move || wait_for_export(rx, late, FINISH_WITHIN))
+        .await
+        .map_err(|e| format!("The export stopped: {e}"))?;
     finish(outcome, &staging, &target)
 }
 
@@ -222,8 +234,8 @@ fn dispatch_pdf(
             let webview = wv.inner();
             let op = webkit2gtk::PrintOperation::new(&webview);
             let settings = gtk::PrintSettings::new();
-            // WebKitGTK finds the printer by its name, which GTK's file backend gives in the
-            // desktop's language: look it up in GTK's own translations rather than assume English.
+            // We expect the file backend's name to match GTK's translation on this desktop.
+            // This still needs checking on Linux, including a non-English desktop.
             let file_printer = gtk::glib::dgettext(Some("gtk30"), "Print to File");
             settings.set_printer(&file_printer);
             settings.set("output-file-format", Some("pdf"));
@@ -346,10 +358,27 @@ mod tests {
 
     #[test]
     fn each_export_stages_beside_the_destination_under_its_own_name() {
-        let target = Path::new("/plans/PCR plan.pdf");
-        let pid = std::process::id();
-        assert_eq!(staging_path(target, 7), PathBuf::from(format!("/plans/.PCR plan.pdf.{pid}-7.saving")));
-        assert_ne!(staging_path(target, 7), staging_path(target, 8), "a retry never writes where a late job may");
+        let dir = scratch("names");
+        let target = dir.join("PCR plan.pdf");
+        let staging = next_staging_path(&target).unwrap();
+        assert_eq!(staging.parent(), Some(dir.as_path()));
+        let name = staging.file_name().unwrap().to_str().unwrap();
+        assert!(name.starts_with(&format!(".PCR plan.pdf.{}-", std::process::id())));
+        assert!(name.ends_with(".saving"));
+        assert_ne!(staging, next_staging_path(&target).unwrap());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_existing_temporary_file_survives_a_reused_process_id() {
+        let dir = scratch("reuse");
+        let target = dir.join("plan.pdf");
+        let previous = available_staging_path(&target, &AtomicU64::new(0)).unwrap();
+        std::fs::write(&previous, b"earlier job").unwrap();
+        let next = available_staging_path(&target, &AtomicU64::new(0)).unwrap();
+        assert_ne!(next, previous);
+        assert_eq!(std::fs::read(&previous).unwrap(), b"earlier job");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -357,7 +386,7 @@ mod tests {
         let dir = scratch("done");
         let target = dir.join("plan.pdf");
         std::fs::write(&target, b"older").unwrap();
-        let staging = staging_path(&target, 0);
+        let staging = next_staging_path(&target).unwrap();
         std::fs::write(&staging, b"%PDF-1.7").unwrap();
         finish(Outcome::Done, &staging, &target).unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), b"%PDF-1.7");
@@ -370,7 +399,7 @@ mod tests {
         let dir = scratch("fail");
         let target = dir.join("plan.pdf");
         std::fs::write(&target, b"older").unwrap();
-        let staging = staging_path(&target, 0);
+        let staging = next_staging_path(&target).unwrap();
 
         std::fs::write(&staging, b"half").unwrap();
         assert_eq!(finish(Outcome::Failed("engine said no".into()), &staging, &target).unwrap_err(), "engine said no");
@@ -392,39 +421,65 @@ mod tests {
         let target = dir.join("plan.pdf");
         std::fs::create_dir(&target).unwrap();
         std::fs::write(target.join("inside"), b"").unwrap();
-        let staging = staging_path(&target, 0);
+        let staging = next_staging_path(&target).unwrap();
         std::fs::write(&staging, b"%PDF-1.7").unwrap();
         let message = finish(Outcome::Done, &staging, &target).unwrap_err();
-        assert!(message.starts_with("The PDF was made but couldn't be put in place: "), "{message}");
-        assert!(message.ends_with("If the file is open in another program, close it and save again."), "{message}");
-        assert!(!staging.exists(), "the finished PDF goes, as exporting again is quick");
+        assert!(message.starts_with("Could not move the file into place."), "{message}");
+        assert_eq!(message.contains("another program"), cfg!(windows), "{message}");
+        assert!(!staging.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(windows)]
     #[test]
-    fn a_timeout_saves_nothing_and_the_late_answer_clears_the_engines_file() {
+    fn a_locked_pdf_keeps_its_contents_and_can_be_retried() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = scratch("exclusive");
+        let target = dir.join("plan.pdf");
+        std::fs::write(&target, b"original").unwrap();
+        let locked = std::fs::OpenOptions::new().read(true).share_mode(0).open(&target).unwrap();
+        let staging = next_staging_path(&target).unwrap();
+        std::fs::write(&staging, b"replacement").unwrap();
+        assert!(finish(Outcome::Done, &staging, &target).unwrap_err().contains("another program"));
+        assert!(!staging.exists());
+        drop(locked);
+        assert_eq!(std::fs::read(&target).unwrap(), b"original");
+        let retry = next_staging_path(&target).unwrap();
+        std::fs::write(&retry, b"replacement").unwrap();
+        finish(Outcome::Done, &retry, &target).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"replacement");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_late_answer_only_cleans_its_own_file_after_a_retry() {
         let dir = scratch("timeout");
         let target = dir.join("plan.pdf");
-        let staging = staging_path(&target, 0);
-        std::fs::write(&staging, b"still writing").unwrap();
-        assert_eq!(finish(Outcome::TimedOut, &staging, &target).unwrap_err(), TIMED_OUT);
-        assert!(TIMED_OUT.ends_with("Nothing was saved."));
-        assert!(staging.exists(), "the engine may still be writing");
+        for late_success in [true, false] {
+            let staging = next_staging_path(&target).unwrap();
+            std::fs::write(&staging, b"still writing").unwrap();
+            let (tx, rx) = mpsc::channel();
+            let mut outcome = wait_for_export(rx, staging.clone(), Duration::from_millis(50));
+            let Outcome::TimedOut(cleanup) = &mut outcome else { panic!("expected a timeout") };
+            let waiting = cleanup.take().expect("cleanup thread");
+            assert_eq!(finish(outcome, &staging, &target).unwrap_err(), TIMED_OUT);
+            assert!(staging.exists());
 
-        let (tx, rx) = mpsc::channel();
-        let waiting = clear_when_answered(rx, staging.clone());
-        tx.send(Ok(())).unwrap();
-        waiting.join().unwrap();
-        assert!(!staging.exists(), "even a late success isn't moved into place");
-        assert!(!target.exists());
-
-        // An engine that drops its sender without answering is cleared up too.
-        std::fs::write(&staging, b"abandoned").unwrap();
-        let (tx, rx) = mpsc::channel::<Result<(), String>>();
-        let waiting = clear_when_answered(rx, staging.clone());
-        drop(tx);
-        waiting.join().unwrap();
-        assert!(!staging.exists());
-        let _ = std::fs::remove_dir_all(&dir);
+            let retry = next_staging_path(&target).unwrap();
+            assert_ne!(retry, staging);
+            std::fs::write(&retry, b"retry").unwrap();
+            let (new_tx, new_rx) = mpsc::channel();
+            new_tx.send(Ok(())).unwrap();
+            finish(wait_for_export(new_rx, retry.clone(), FINISH_WITHIN), &retry, &target).unwrap();
+            if late_success {
+                tx.send(Ok(())).unwrap();
+            } else {
+                drop(tx);
+            }
+            waiting.join().unwrap();
+            assert!(!staging.exists());
+            assert_eq!(std::fs::read(&target).unwrap(), b"retry");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

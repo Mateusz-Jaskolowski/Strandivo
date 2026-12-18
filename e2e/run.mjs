@@ -1053,17 +1053,24 @@ async function main() {
       await choose("Suggested digest", digestOptions[1]);
       const described = await siteDetail();
       check("With no site clicked, the site described follows the digest chosen", digestOptions[1].split(" + ").some(name => described.startsWith(`${name} · `)), `${digestOptions[1]}: ${described}`);
-      // Choosing "No digest (uncut only)" shows only the uncut template and product lanes.
-      await choose("Suggested digest", "__none__");
-      const uncutOnly = await s.exec("return Array.from(document.querySelectorAll('.sv-pcr-lane-key li')).map(li => li.textContent);");
-      check("Choosing No digest shows uncut DNA lanes only", uncutOnly.length === 2 && /Template, supercoiled/.test(uncutOnly[0]) && /Product, uncut/.test(uncutOnly[1]), JSON.stringify(uncutOnly));
-      await choose("Suggested digest", digestOptions[0]);
     }
+    // The exported key should reflect the current menu, including when it has only one digest.
+    const exportedLanes = svg => Array.from(svg.matchAll(/>((?:Template|Product), [^<]+)</g), m => m[1]);
+    await choose("Suggested digest", "__none__");
+    const uncutOnly = await s.exec("return Array.from(document.querySelectorAll('.sv-pcr-lane-key li')).map(li => li.textContent);");
+    check("Choosing No digest shows uncut DNA lanes only", uncutOnly.length === 2 && /Template, supercoiled/.test(uncutOnly[0]) && /Product, uncut/.test(uncutOnly[1]), JSON.stringify(uncutOnly));
+    const uncutGel = await savedImages(s, "sv-gel-export", ["Save as SVG"]);
+    check("The saved gel with No digest has just the two uncut lanes", standaloneSvg(uncutGel.svg) &&
+      JSON.stringify(exportedLanes(uncutGel.svg)) === JSON.stringify([`Template, supercoiled · ${templateSize} bp`, "Product, uncut · 878 bp"]), JSON.stringify(exportedLanes(uncutGel.svg)));
+    await choose("Suggested digest", digestOptions[0]);
     // Product map, simulated gel and cycling program each fold cleanly and reopen.
     await s.click("button[data-focus='pcr-fold-gel']");
     check("Simulated gel folds in the PCR dialog", await s.waitFor("!document.querySelector('.sv-pcr-digest') && document.querySelector('[data-focus=\"pcr-fold-gel\"]')?.textContent.trim() === 'Show'", 3000));
     await s.click("button[data-focus='pcr-fold-gel']");
     check("Simulated gel reopens in the PCR dialog", await s.waitFor("!!document.querySelector('.sv-pcr-digest')", 3000));
+    const reopenedGel = await savedImages(s, "sv-gel-export", ["Save as SVG"]);
+    check("Saving after reopening the gel restores all the original lanes", standaloneSvg(reopenedGel.svg) &&
+      JSON.stringify(exportedLanes(reopenedGel.svg)) === JSON.stringify(exportedLanes(pcrGel.svg)) && exportedLanes(reopenedGel.svg).length === 4, JSON.stringify(exportedLanes(reopenedGel.svg)));
     await s.click("button[data-focus='pcr-fold-map']");
     check("Product map folds in the PCR dialog", await s.waitFor("!document.querySelector('.sv-pcr-product-map') && document.querySelector('[data-focus=\"pcr-fold-map\"]')?.textContent.trim() === 'Show'", 3000));
     await s.click("button[data-focus='pcr-fold-map']");

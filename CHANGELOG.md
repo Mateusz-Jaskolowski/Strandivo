@@ -40,6 +40,8 @@ with Unreleased's notes and leaves them where they are.
 - In the Digest dialog, the cursor stays where you type when you search for an enzyme.
 - Home retries files it couldn’t read the next time it refreshes. If a folder is
   unavailable, its last file list stays visible and is marked as cached.
+- Saving a PDF skips temporary files left by an interrupted export. If another app
+  has the PDF open, Windows users now see what to try before the system error.
 - When Strandivo opens a file with warnings, you can review them in its tab,
   including any feature positions the file reader corrected.
 - Undo and Redo now work for lab fields in Info. Recording a sequencing result

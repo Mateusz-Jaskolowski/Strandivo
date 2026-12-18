@@ -19,6 +19,9 @@ flood, as an app can't keep a secret and anyone can send a report:
   (`DAILY_FAILURES`), it stops asking GitHub until midnight.
 - When GitHub turns a report down, the reporter is told it wasn't taken, and you get an
   email with GitHub's reason and nothing from the report: the day's first only.
+- The Worker stops reading a report over 2,600,000 bytes, including JSON and the
+  attachment. It counts incoming bytes even without a Content-Length header.
+  Oversized and incomplete requests use no daily report slots.
 - Cloudflare's rate limiter holds each network to 5 reports a minute, an IPv6 network
   being the first 64 bits of the address.
 - An attached file is named `.gb` in the email, whatever the report called it, so it never

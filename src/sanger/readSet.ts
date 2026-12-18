@@ -25,8 +25,6 @@ export interface ReferenceInfo {
   sequence: string;
   circular: boolean;
   features: Feature[];
-  /** Changes whenever the sequence is edited. */
-  version: string;
 }
 
 export interface LoadedRead {
@@ -93,8 +91,10 @@ export class ReadSet {
   private consequences = new Map<Difference, Consequence[]>();
   private peakCache = new WeakMap<CloneResult, ClonePeaks>();
   failure: string | null = null;
-  private runningVersion: string | null = null;
-  private alignedVersion: string | null = null;
+  // Both reference edits and settings changes can supersede a request in flight.
+  private version = 0;
+  private runningVersion: number | null = null;
+  private alignedVersion: number | null = null;
   private nextId = 1;
   private listeners = new Set<() => void>();
   private reference: () => ReferenceInfo;
@@ -132,7 +132,7 @@ export class ReadSet {
   }
 
   get stale() {
-    return this.reads.length > 0 && this.reference().version !== this.alignedVersion;
+    return this.reads.length > 0 && this.version !== this.alignedVersion;
   }
 
   /** A check lists records in the user's order, which can interleave several files. */
@@ -331,9 +331,10 @@ export class ReadSet {
     this.emit();
   }
 
-  /** Never show results for the previous reference, even while Reads is hidden. */
-  referenceChanged(visible: boolean) {
+  /** Invalidate old results immediately, even when the next request can wait. */
+  invalidate(visible: boolean) {
     if (this.closed || !this.count) return;
+    this.version++;
     this.discardResults();
     this.again = false;
     const align = visible && this.reference().sequence.length > 0;
@@ -341,19 +342,18 @@ export class ReadSet {
     if (align) void this.run();
   }
 
-  /** Applies changed settings; re-aligns if they affect the results. */
-  applySettings(s: Settings) {
+  applySettings(s: Settings, visible: boolean) {
     // Effects of changes depend on whether TAG reads as Q.
     const changed = s.minQuality !== this.minQuality || s.trimCutoff !== this.trimCutoff || s.amberAsQ !== this.amberAsQ;
     this.minQuality = s.minQuality;
     this.trimCutoff = s.trimCutoff;
     this.amberAsQ = s.amberAsQ;
-    if (changed && this.reads.length) void this.run();
+    if (changed) this.invalidate(visible);
   }
 
-  /** Re-aligns if the sequence was edited since the last run. */
+  /** Refreshes on opening Reads unless the current request is pending or needs an explicit retry. */
   async refreshIfStale() {
-    if (!this.failure && this.stale && this.runningVersion !== this.reference().version) await this.run();
+    if (!this.failure && this.stale && this.runningVersion !== this.version) await this.run();
   }
 
   private input(r: LoadedRead): AlignReadInput {
@@ -393,8 +393,9 @@ export class ReadSet {
       return;
     }
     this.failure = null;
-    this.runningVersion = ref.version;
-    const superseded = () => this.closed || this.again || !this.count || ref.version !== this.reference().version;
+    const version = this.version;
+    this.runningVersion = version;
+    const superseded = () => this.closed || this.again || !this.count || version !== this.version;
     this.emit();
     try {
       const n = ref.sequence.length;
@@ -424,7 +425,7 @@ export class ReadSet {
           variable: regions.length ? "yes" : "no"
         });
       }
-      this.alignedVersion = ref.version;
+      this.alignedVersion = version;
       this.consequences.clear();
       const annotated = ref.features.filter(f => !isSource(f));
       // Each read's or clone's differences together, so changes in one codon are read as one.

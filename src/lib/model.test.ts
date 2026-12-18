@@ -461,6 +461,22 @@ test("reverse-complementing turns annotations round", () => {
   assert.deepEqual(by.across, [3, 7, 1]);
 });
 
+test("Select All turns annotations across the origin just like reversing the whole document", () => {
+  const d = doc("AACCGGTTTA", [feat("wrap", 9, 1)]);
+  d.features[0].locations = [{ start: 9, end: 9 }, { start: 0, end: 1 }];
+  d.primers = [{ id: "p", name: "p", start: 9, end: 1, strand: -1, bases: "TTT", notes: {}, raw: {} }];
+  d.sources = [{ ...feat("source", 9, 1), type: "source" }];
+  const all = { start: 0, end: d.sequence.length - 1 };
+  const turned = reverseComplementRange(d, all);
+  assert.deepEqual(turned, reverseComplementRange(d, null));
+  assert.deepEqual(turned.features[0].locations, [{ start: 8, end: 9 }, { start: 0, end: 0 }]);
+  assert.deepEqual(reverseComplementRange(turned, all), d);
+  const part = reverseComplementRange(d, { start: 1, end: all.end });
+  assert.deepEqual(part.features, d.features);
+  assert.deepEqual(part.primers, d.primers);
+  assert.deepEqual(part.sources, d.sources);
+});
+
 test("moving the ends of a feature in parts moves its first and last part", () => {
   const f: SeqFeature = { ...feat("g", 10, 50), locations: [{ start: 10, end: 20 }, { start: 30, end: 40 }, { start: 45, end: 50 }] };
   assert.deepEqual(withSpan(f, 5, 50).locations, [{ start: 5, end: 20 }, { start: 30, end: 40 }, { start: 45, end: 50 }]);

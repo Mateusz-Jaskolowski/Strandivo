@@ -1921,6 +1921,22 @@ async function main() {
       await s.exec("window.__strandivo.openNew(arguments[0]);", ring);
       const ringMade = await s.waitFor("window.__strandivo.activeTab() === 1 && window.__strandivo.store?.data.name === 'origin-test'", 5000);
       const ringBefore = ringMade ? await s.exec(summary) : null;
+      const turned = await s.exec(`
+        const { store, command } = window.__strandivo;
+        document.activeElement?.blur();
+        command('select-all');
+        const selected = store.selection.range;
+        command('reverse-complement');
+        const { features, primers, sources } = store.data;
+        const annotations = [features[0], features[1], primers[0], sources[0]].map(x => [x.start, x.end, x.strand]);
+        store.undo();
+        return { selected, annotations };`);
+      check(
+        "Select All then Reverse-complement turns features, primers and sources across the origin",
+        turned.selected?.start === 0 && turned.selected.end === 365 &&
+          turned.annotations.every(([start, end, strand], i) => start === 362 && end === 65 && strand === (i === 1 ? 1 : -1)),
+        JSON.stringify(turned)
+      );
       const ringPath = path.join(path.dirname(savedPath), "origin.gb");
       const ringSaved = await saveAs(ringPath);
       const ringText = ringSaved === true ? readFileSync(ringPath, "utf8") : "";

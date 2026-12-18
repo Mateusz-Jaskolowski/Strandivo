@@ -21,6 +21,8 @@ with Unreleased's notes and leaves them where they are.
   itself. Previews are labelled, their notes are on GitHub, and they install the same
   way, only when you choose. Turning it off keeps the version you have until the next
   release.
+- After Select All, reverse-complementing a plasmid now keeps features and primers
+  that cross the origin on the correct bases.
 - **Settings in tabs.** Settings is split into General, Maps and sequences, Primers,
   Sequencing, Plasmid info, and Updates and privacy, so each kind of setting is one click
   away instead of down a long page. It opens at the tab you used last, and the links to a

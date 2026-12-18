@@ -857,6 +857,7 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
       setTab("reads");
     }
     const locked = await filesNeedingAccess(c.reads.map(r => r.path));
+    if (reads.disposed) return;
     if (locked.length) {
       if (!fromCheckFile) waiting = c.reads;
       offerReads(
@@ -864,6 +865,7 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
         "Allow access",
         async () => {
           const refused = await requestFileAccess(c.reads.map(r => r.path));
+          if (reads.disposed) return;
           hideReadsOffer();
           waiting = [];
           if (refused.length) toast(`Your browser didn't allow Strandivo to read ${refused.length === 1 ? "one of the reads" : `${fmt(refused.length)} of the reads`}.`, "info", 6000);
@@ -886,14 +888,16 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
       } catch {
         missing.push(r.path);
       }
+      if (reads.disposed) return;
     }
     if (missing.length && askMissing && !isDesktop) {
       offerReads("Select the read files for this check — Strandivo will match them by filename.", `Add ${readCount(missing.length)} this check lists…`, async () => {
         const picked = await pickFileKeys("Sequencing reads", READ_EXTENSIONS).catch(e => {
+          if (reads.disposed) return [];
           toast(`Couldn't open: ${e instanceof Error ? e.message : e}`, "error", 6000);
           return [] as string[];
         });
-        if (!picked.length) return;
+        if (reads.disposed || !picked.length) return;
         hideReadsOffer();
         await addCheckReads(matchByName(c, picked), true, false);
       });
@@ -932,6 +936,7 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
   }
 
   async function addReads(files?: PickedFile[]) {
+    if (reads.disposed) return;
     setTab("reads");
     // In a browser too, picked reads get a path (a key), to be remembered and saved in checks.
     const picked = files ?? (await pickFiles("Sequencing reads", READ_EXTENSIONS, true));
@@ -1163,8 +1168,10 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
         try {
           files.push({ name: basename(p), path: p, bytes: await readFile(p) });
         } catch (e) {
+          if (reads.disposed) return;
           toast(String(e), "error");
         }
+        if (reads.disposed) return;
       }
       if (files.length) await addReads(files);
     }
@@ -1246,6 +1253,7 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
       await restoreReads(c, true);
     },
     dispose: () => {
+      reads.dispose();
       closeEditNote();
       dialogs.closeAll();
       offSettings();

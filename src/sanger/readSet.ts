@@ -89,6 +89,7 @@ export class ReadSet {
   private counted = 0;
   /** Asked to align while aligning: go again with what changed. */
   private again = false;
+  private closed = false;
   private consequences = new Map<Difference, Consequence[]>();
   private peakCache = new WeakMap<CloneResult, ClonePeaks>();
   private alignedVersion: string | null = null;
@@ -98,6 +99,17 @@ export class ReadSet {
 
   constructor(reference: () => ReferenceInfo) {
     this.reference = reference;
+  }
+
+  get disposed() {
+    return this.closed;
+  }
+
+  /** An alignment already sent to the core may finish after this file is reopened. */
+  dispose() {
+    this.closed = true;
+    this.again = false;
+    this.listeners.clear();
   }
 
   onChange(fn: () => void): () => void {
@@ -122,6 +134,7 @@ export class ReadSet {
    * the user made; null leaves a read to be grouped by its name.
    */
   async addFiles(files: PickedFile[], clones?: (string | null)[]) {
+    if (this.closed) return;
     const failed: string[] = [];
     const before = this.reads.length;
     // Saved groups are named #g1, #g2… in each check: keep two checks' groups apart.
@@ -129,7 +142,9 @@ export class ReadSet {
     for (const [i, f] of files.entries()) {
       try {
         const clone = clones?.[i] ? `${clones[i]}@${batch}` : null;
-        const added = (await parseReadFile(f.bytes, f.path || f.name)).map(r => ({
+        const parsed = await parseReadFile(f.bytes, f.path || f.name);
+        if (this.closed) return;
+        const added = parsed.map(r => ({
           rank: this.nextId,
           id: `r${this.nextId++}`,
           name: r.name,
@@ -143,6 +158,7 @@ export class ReadSet {
         }));
         this.reads = [...this.reads, ...added];
       } catch (e) {
+        if (this.closed) return;
         failed.push(`${f.name}: ${e instanceof Error ? e.message : e}`);
       }
     }
@@ -338,6 +354,7 @@ export class ReadSet {
   }
 
   async run() {
+    if (this.closed) return;
     if (this.running) {
       this.again = true;
       return;
@@ -368,6 +385,7 @@ export class ReadSet {
         trimCutoff: this.trimCutoff,
         variable: variableRanges(regions, n)
       });
+      if (this.closed) return;
       // A clone's bases in variable regions are its contents, not changes to count.
       this.results = response.reads.map(r => ({ ...r, ...splitVariable(r.differences, regions, n) }));
       this.clones = response.clones.map(c => ({ ...c, ...splitVariable(c.differences, regions, n) }));
@@ -394,6 +412,7 @@ export class ReadSet {
         }
       }
     } catch (e) {
+      if (this.closed) return;
       toast(`Alignment failed: ${e instanceof Error ? e.message : e}`, "error", 8000);
     } finally {
       this.running = false;

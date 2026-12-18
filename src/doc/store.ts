@@ -4,6 +4,7 @@
 // Per-window document state: the sequence data, the selection and undo history. Views
 // subscribe to changes and redraw what they need.
 
+import type { LabFields } from "../lib/labinfo.ts";
 import type { Range, SeqData } from "../lib/seqdata.ts";
 import { mergeRanges } from "../lib/selection.ts";
 import type { CodonSelection } from "../lib/codonSelection.ts";
@@ -38,6 +39,7 @@ export interface Selection {
 }
 
 export interface Change {
+  labFields?: boolean;
   data: boolean;
   selection: boolean;
   /** Which view made the change, so it can skip scrolling to itself. */
@@ -49,6 +51,7 @@ export interface Change {
 }
 
 interface Snapshot {
+  labFields: LabFields;
   data: SeqData;
   selection: Selection;
   label: string;
@@ -65,12 +68,15 @@ export class DocStore {
   selection: Selection = { ...EMPTY_SELECTION };
   private past: Snapshot[] = [];
   private future: Snapshot[] = [];
+  labFields: LabFields;
   private saved: SeqData;
+  private savedFields: LabFields;
   private listeners = new Set<(c: Change) => void>();
   private lastKey: string | undefined;
   private lastTime = 0;
 
-  constructor(data: SeqData) {
+  constructor(data: SeqData, fields: LabFields = []) {
+    this.labFields = this.savedFields = fields;
     this.data = data;
     this.saved = data;
   }
@@ -80,12 +86,18 @@ export class DocStore {
   }
 
   get dirty(): boolean {
-    return this.data !== this.saved;
+    return this.data !== this.saved || this.labFields !== this.savedFields;
   }
 
-  /** Marks `data` (by default the current data) as what the file holds. */
-  markSaved(data: SeqData = this.data) {
-    this.saved = data;
+  /** Typing during a write must undo back to the snapshot being written. */
+  snapshotForSave() {
+    this.lastKey = undefined;
+    return { data: this.data, labFields: this.labFields };
+  }
+
+  markSaved(written = this.snapshotForSave()) {
+    this.saved = written.data;
+    this.savedFields = written.labFields;
     this.emit({ data: false, selection: false });
   }
 
@@ -114,21 +126,33 @@ export class DocStore {
     this.select({ range, focus, caret: range ? range.end + 1 : this.selection.caret }, source);
   }
 
+  private remember(label: string, key?: string) {
+    const now = Date.now();
+    const merge = key !== undefined && key === this.lastKey && now - this.lastTime < COALESCE_MS && this.past.length > 0;
+    if (!merge) {
+      this.past.push({ data: this.data, labFields: this.labFields, selection: this.selection, label, key, time: now });
+      if (this.past.length > MAX_HISTORY) this.past.shift();
+    }
+    this.future = [];
+    this.lastKey = key;
+    this.lastTime = now;
+    return merge;
+  }
+
+  setLabFields(fields: LabFields, label: string, key?: string) {
+    if (fields === this.labFields) return;
+    this.remember(label, key);
+    this.labFields = fields;
+    this.emit({ data: false, selection: false, labFields: true, source: "info" });
+  }
+
   /**
    * Replaces the data as one undoable step. Steps with the same `key` made in quick
    * succession (typing) are merged into one.
    */
   apply(next: SeqData, label: string, selection?: Partial<Selection>, key?: string) {
     if (next === this.data) return;
-    const now = Date.now();
-    const merge = key !== undefined && key === this.lastKey && now - this.lastTime < COALESCE_MS && this.past.length > 0;
-    if (!merge) {
-      this.past.push({ data: this.data, selection: this.selection, label, key, time: now });
-      if (this.past.length > MAX_HISTORY) this.past.shift();
-    }
-    this.future = [];
-    this.lastKey = key;
-    this.lastTime = now;
+    const merge = this.remember(label, key);
     const before = this.data;
     this.data = next;
     if (selection) {
@@ -153,26 +177,26 @@ export class DocStore {
     return this.future[this.future.length - 1]?.label;
   }
 
-  undo(): boolean {
-    const prev = this.past.pop();
-    if (!prev) return false;
-    this.future.push({ data: this.data, selection: this.selection, label: prev.label, time: Date.now() });
-    this.data = prev.data;
-    this.selection = prev.selection;
+  private restore(from: Snapshot[], to: Snapshot[]): boolean {
+    const step = from.pop();
+    if (!step) return false;
+    to.push({ data: this.data, labFields: this.labFields, selection: this.selection, label: step.label, time: Date.now() });
+    const data = this.data !== step.data;
+    const labFields = this.labFields !== step.labFields;
+    this.data = step.data;
+    this.labFields = step.labFields;
+    if (data) this.selection = step.selection;
     this.lastKey = undefined;
-    this.emit({ data: true, selection: true });
+    this.emit({ data, selection: data, labFields });
     return true;
   }
 
+  undo(): boolean {
+    return this.restore(this.past, this.future);
+  }
+
   redo(): boolean {
-    const next = this.future.pop();
-    if (!next) return false;
-    this.past.push({ data: this.data, selection: this.selection, label: next.label, time: Date.now() });
-    this.data = next.data;
-    this.selection = next.selection;
-    this.lastKey = undefined;
-    this.emit({ data: true, selection: true });
-    return true;
+    return this.restore(this.future, this.past);
   }
 }
 

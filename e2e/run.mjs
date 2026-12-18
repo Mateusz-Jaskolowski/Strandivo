@@ -1909,7 +1909,13 @@ async function main() {
         const copy = from.replace(/\.gb$/, "-copy.gb");
         copyFileSync(from, copy);
         await s.execAsync("const done = arguments[arguments.length - 1]; window.__TAURI_INTERNALS__.invoke('open_files', { paths: arguments[0] }).then(() => done(true), e => done(String(e)));", [copy]);
-        return s.waitFor(`window.__strandivo.tabs().length === ${tabs} && window.__strandivo.activeTab() === ${tabs - 1}`, 20000);
+        // The new tab is active before the file has loaded and its store is available.
+        return s.waitFor(
+          `window.__strandivo.tabs().length === ${tabs} && window.__strandivo.activeTab() === ${tabs - 1} &&
+           window.__strandivo.tabs()[${tabs - 1}] === arguments[0] && window.__strandivo.store?.data`,
+          20000,
+          path.basename(copy)
+        );
       };
       const joined = text => (text.match(/join\(301\.\.366,1\.\.4\)/g) ?? []).length;
       await s.exec("window.__strandivo.openNew(arguments[0]);", ring);

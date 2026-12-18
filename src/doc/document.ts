@@ -179,7 +179,7 @@ export interface DocTab {
 export async function openDocument(initialPath: string | null, host: DocHost, made?: SeqData, check?: ReadCheck): Promise<DocTab> {
   let path: string | null = initialPath;
   let settings: Settings = loadSettings();
-  let saving = false;
+  let saving: Promise<boolean> | null = null;
 
   // ---------- load ----------
   let loaded: LoadedDocument = { data: { name: "Untitled", description: "", circular: true, sequence: "", features: [], primers: [], sources: [] }, extra: {}, wholeSources: [] };
@@ -607,7 +607,8 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
   let title = "";
   let lastShown = "";
   // A sequence made in the app counts as changed until it is saved.
-  const isDirty = () => store.dirty || infoDirty || (!!made && !path);
+  // Until a write finishes even a tab with just a lab field edit needs a close check.
+  const isDirty = () => !!saving || store.dirty || infoDirty || (!!made && !path);
   function refreshTitle() {
     const d = store.data;
     const dirty = isDirty();
@@ -730,8 +731,23 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
   }
 
   async function save(saveAs: boolean): Promise<boolean> {
-    if (saving) return false;
-    saving = true;
+    if (saving) {
+      // A later Save includes edits made during the write. A cancelled or failed
+      // save mustn't reopen the picker or silently retry.
+      while (saving) if (!(await saving)) return false;
+      inspector.flush();
+      if (!saveAs && !isDirty()) return true;
+    }
+    saving = writeDocument(saveAs);
+    try {
+      return await saving;
+    } finally {
+      saving = null;
+      refreshTitle();
+    }
+  }
+
+  async function writeDocument(saveAs: boolean): Promise<boolean> {
     try {
       let target = path;
       let fmtOut: SaveFormat | null = target ? formatForPath(target) : null;
@@ -761,8 +777,6 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
     } catch (e) {
       await alertDialog(`Couldn't save: ${e instanceof Error ? e.message : e}`);
       return false;
-    } finally {
-      saving = false;
     }
   }
 
@@ -1171,6 +1185,7 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
   }
 
   async function confirmClose(): Promise<boolean> {
+    while (saving) if (!(await saving)) return false;
     inspector.flush();
     if (!isDirty()) return true;
     const choice = await choose(
@@ -1185,7 +1200,11 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
     );
     if (choice === "discard") return true;
     if (choice === "cancel") return false;
-    return save(false);
+    if (!(await save(false))) return false;
+    inspector.flush();
+    if (!isDirty()) return true;
+    toast("The file changed while it was saving. Save again to keep the latest edits.", "info", 6000);
+    return false;
   }
 
   // Inactive tabs are out of the page, which forgets scroll positions: keep them.

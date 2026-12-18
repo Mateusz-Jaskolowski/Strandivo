@@ -570,6 +570,51 @@ async function main(outDir) {
     await s.exec("document.activeElement?.blur()");
     await s.press("n", [CTRL, ALT]);
     check("Ctrl+Alt+N makes a new sequence, as the browser keeps Ctrl+N", await s.waitFor("window.__strandivo.tabs().includes('Untitled')", 5000));
+    // Hold the writer open, first across Close → Save, then across two Saves.
+    const race = await s.execAsync(`
+      (async () => {
+        const tab = window.__strandivo;
+        const store = tab.store;
+        const writes = [];
+        const recent = localStorage.getItem("ps.recentFiles");
+        let release;
+        window.__strandivoSave = async (_name, text) => {
+          writes.push(text);
+          if (writes.length < 3) await new Promise(resolve => { release = resolve; });
+        };
+        const until = async condition => {
+          for (let i = 0; i < 100 && !condition(); i++) await new Promise(r => setTimeout(r, 20));
+          if (!condition()) throw new Error("Timed out after " + writes.length + " writes");
+        };
+        try {
+          store.apply({ ...store.data, name: "Save probe", sequence: "ACGT" }, "Edit");
+          tab.setView("info");
+          const closing = tab.closeTab();
+          document.querySelector(".ps-modal-buttons .ps-btn-primary").click();
+          await until(() => writes.length === 1);
+          const field = document.querySelector('.ps-info input.ps-field-input[type="text"]');
+          field.value = "during-write";
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+          release();
+          await closing;
+          const kept = window.__strandivo.store === store && tab.isDirty() && !writes[0].includes("during-write");
+          if (!kept) return { kept };
+          tab.command("save");
+          await until(() => writes.length === 2);
+          store.apply({ ...store.data, name: "Saved again" }, "Rename");
+          tab.command("save");
+          release();
+          await until(() => !tab.isDirty());
+          return { kept, latest: writes.length === 3 && writes[1].includes("during-write") && writes[2].includes("Saved_again") };
+        } finally {
+          release?.();
+          delete window.__strandivoSave;
+          if (recent === null) localStorage.removeItem("ps.recentFiles");
+          else localStorage.setItem("ps.recentFiles", recent);
+        }
+      })().then(done, e => done({ error: String(e) }));`);
+    check("Close → Save keeps a tab open for a lab field edited during the write", race.kept, JSON.stringify(race));
+    check("A second Save writes the later edit after the first write finishes", race.latest, JSON.stringify(race));
     await s.exec("window.__strandivo.closeTab()");
 
     // --- opening and saving a file the browser has a handle to (Chrome and Edge) ---

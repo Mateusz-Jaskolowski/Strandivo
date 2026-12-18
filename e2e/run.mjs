@@ -564,6 +564,17 @@ async function main() {
     await s.press(ESCAPE);
     await s.waitFor("!document.querySelector('.sv-dialog')", 3000);
     await checkCodonClicks(s, ".sv-seq", "Sequence translation");
+    await s.click(".sv-seq .sv-codon");
+    const pickedCds = await s.exec(`${doc} return { id: s.selection.codons.picks[0].feature, sequence: s.data.sequence, ids: s.data.features.map(f => f.id) };`);
+    await s.waitFor("document.querySelector('.sv-inspector .sv-insp-head')?.textContent.includes('Select CDS')", 3000);
+    await s.click("//*[contains(@class,'sv-insp-head')]//button[normalize-space()='Select CDS']", "xpath");
+    check("Select CDS goes from the codon to its feature", await s.exec(`${doc} return s.selection.focus?.id;`) === pickedCds.id);
+    await s.waitFor("document.querySelector('.sv-inspector .sv-feature-head')?.textContent.includes('Delete feature')", 3000);
+    await s.click("//*[contains(@class,'sv-feature-head')]//button[normalize-space()='Delete feature']", "xpath");
+    const afterCds = await s.exec(`${doc} return { sequence: s.data.sequence, ids: s.data.features.map(f => f.id) };`);
+    check("Delete feature removes only that CDS and keeps every base", afterCds.sequence === pickedCds.sequence &&
+      JSON.stringify(afterCds.ids) === JSON.stringify(pickedCds.ids.filter(id => id !== pickedCds.id)));
+    check("Undo restores the deleted CDS", await s.exec(`${doc} s.undo(); return s.data.features.some(f => f.id === arguments[0]);`, pickedCds.id));
     await checkCodonGestures(s, ".sv-seq", "Sequence translation");
     await s.click("//button[contains(@class,'sv-chip')][normalize-space()='Colour amino acids']", "xpath");
     check("Colour amino acids colours each residue by its chemistry", await s.waitFor("document.querySelector('.sv-seq .sv-aa-box.sv-aa-hydrophobic') && document.querySelector('.sv-seq .sv-aa-box.sv-aa-positive')", 3000));

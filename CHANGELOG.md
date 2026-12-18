@@ -37,6 +37,8 @@ with Unreleased's notes and leaves them where they are.
   including any feature positions the file reader corrected.
 - If you edit a file while it’s saving, pressing Save again now saves those edits too.
   Closing the file with Save keeps it open if you make more changes during the save.
+- Click an amino acid and choose Select CDS to select its feature. Delete feature
+  is now at the top of the inspector and keeps the sequence intact.
 - When a feature spans the whole plasmid, the inspector now lists features, primers and
   cut sites that cross its starting point. Deleting the whole plasmid now warns that
   features crossing the origin will be removed.

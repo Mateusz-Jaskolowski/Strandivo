@@ -943,7 +943,12 @@ async function main(outDir) {
       await s.execAsync(drop("origin-ring-linear.gb"), linearText);
       const linearReopened = (await s.waitFor("window.__strandivo.tabs().includes('origin-ring-linear.gb') && window.__strandivo.store", 15000)) ? await s.exec(summary) : null;
       check("The linear file reopens with the same parts and bases", JSON.stringify(linearReopened) === JSON.stringify(ringLinear), JSON.stringify(linearReopened).slice(0, 300));
-      for (const tab of [first + 2, first + 1, first]) {
+      await s.exec("window.__strandivo.showHome()");
+      const otherForm = ringText.replace("complement(join(301..366,1..4))", "join(complement(1..4),complement(301..366))");
+      await s.execAsync(drop("joined-complements.gb"), otherForm);
+      const joinedAgain = (await s.waitFor("window.__strandivo.tabs().includes('joined-complements.gb') && window.__strandivo.store", 15000)) ? await s.exec(summary) : null;
+      check("Joined complements across the origin open like a complemented join", otherForm !== ringText && !!joinedAgain && JSON.stringify(joinedAgain) === JSON.stringify(ringBefore));
+      for (const tab of [first + 3, first + 2, first + 1, first]) {
         await s.exec(`window.__strandivo.showTab(${tab}); window.__strandivo.closeTab();`);
         await s.waitFor(`window.__strandivo.tabs().length === ${tab}`, 5000);
       }

@@ -1004,3 +1004,30 @@ test("serialize throws a readable error instead of `replace is not a function` i
     /Couldn't format the sequence as GenBank/
   );
 });
+
+for (const topology of ["linear", "circular"]) {
+  test(`joined complements and a complemented join agree on a ${topology} record, including after saving`, async () => {
+    const sequence = synthetic(100);
+    const read = (location: string) => reopen(`LOCUS       sample 100 bp DNA ${topology}
+FEATURES             Location/Qualifiers
+     misc_feature    ${location}
+                     /label="parts"
+                     /note="a ""quoted"" note"
+ORIGIN
+        1 ${sequence}
+//
+`);
+    for (const parts of [["20..30", "70..80"], ["70..80", "20..30"], ["70..100", "1..4"], ["1..4", "70..100"], ["<3..5", "20", "70..>80"], ["70..>80", "<3..5"]]) {
+      const expected = await read(`complement(join(${parts.join(",")}))`);
+      const each = [...parts].reverse().map(p => `complement(${p})`);
+      const actual = await read(`join(${each.join(",\n                     ")})`);
+      const shape = (d: LoadedDocument) => {
+        const { start, end, strand, locations, notes } = d.data.features[0];
+        return { start, end, strand, locations, notes };
+      };
+      assert.equal(shape(actual).strand, -1);
+      assert.deepEqual(shape(actual), shape(expected), parts.join(","));
+      assert.deepEqual(shape(await reopen(save(actual))), shape(expected), parts.join(","));
+    }
+  });
+}

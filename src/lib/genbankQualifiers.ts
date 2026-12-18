@@ -18,6 +18,34 @@ export interface FileFeature {
 const WIDTH = 79;
 const INDENT = 21;
 
+/**
+ * A join of individually complemented parts is written in reading order. The model
+ * complements the whole join, so reverse the parts once. Do this before the parser
+ * sorts linear parts or folds adjacent ranges across a circular record's origin.
+ * Leave mixed strands, remote references and other location operators alone.
+ */
+export function normalizeJoinedComplements(text: string): string {
+  if (!/join\(\s*complement\(/.test(text)) return text;
+  const lines = text.split(/\r\n|\r|\n/);
+  let inTable = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\S/.test(lines[i])) inTable = /^FEATURES\b/.test(lines[i]);
+    if (!inTable) continue;
+    const row = /^( {1,20}\S+\s+)(join\(.*)$/.exec(lines[i]);
+    if (!row) continue;
+    let end = i;
+    while (/^ {21}\s*[^/\s]/.test(lines[end + 1] ?? "")) end++;
+    const location = (row[2] + lines.slice(i + 1, end + 1).join("")).replace(/\s/g, "");
+    if (!location.endsWith(")")) continue;
+    const parts = location.slice(5, -1).split(",").map(p => /^complement\(([<>]?\d+(?:\.\.[<>]?\d+)?)\)$/.exec(p)?.[1]);
+    if (parts.length < 2 || parts.some(p => !p)) continue;
+    lines[i] = row[1] + "complement(join(" + parts.reverse().join(",") + "))";
+    for (let j = i + 1; j <= end; j++) lines[j] = "";
+    i = end;
+  }
+  return lines.join("\n");
+}
+
 /** Values with no spaces, which wrap mid-way and join with nothing between their lines. */
 const unspaced = (name: string) => name === "translation" || name.startsWith("strandivo_");
 
@@ -150,7 +178,7 @@ export function fixQualifiers(lists: unknown[][], table: FileFeature[], linear =
         // The parser sorts parts of linear features. Restore an explicitly written order,
         // including a feature that spanned the origin before the sequence was opened up.
         if (linear && item.locations?.length && item.locations.length > 1 && /^((complement\()?join\()/.test(table[i].location)) {
-          const parts = [...table[i].location.matchAll(/(\d+)\.\.(\d+)|\b(\d+)\b/g)].map(m => ({
+          const parts = [...table[i].location.matchAll(/(\d+)\.\.[<>]?(\d+)|\b(\d+)\b/g)].map(m => ({
             start: Number(m[1] ?? m[3]) - 1, end: Number(m[2] ?? m[3]) - 1
           }));
           const key = (ranges: typeof parts) => ranges.map(r => `${r.start}:${r.end}`).sort().join(",");

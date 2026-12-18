@@ -10,7 +10,7 @@ import { Buffer as PolyfillBuffer } from "buffer/index.js";
 import { compactChromatogram } from "../lib/chromatogram.ts";
 import { basename, extension, stripExtension } from "../lib/files.ts";
 import { snapgenePrimers, snapgeneSegmentGaps } from "../lib/snapgene.ts";
-import { fixQualifiers, formatQualifier, readFeatureTables } from "../lib/genbankQualifiers.ts";
+import { fixQualifiers, formatQualifier, normalizeJoinedComplements, readFeatureTables } from "../lib/genbankQualifiers.ts";
 import type { SaveFormat } from "../lib/files.ts";
 import type { Chromatogram } from "../lib/types.ts";
 
@@ -19,8 +19,10 @@ export interface ParsedFile {
   warnings: string[];
 }
 
+const binaryFile = /\.(dna|prot|ab1|abi|geneious)$/i;
+
 /**
- * What the parsers read: a File in the app. Under Node (tests) there is no FileReader, so
+ * Outside GenBank the parsers read a File in the app. Under Node (tests) there is no FileReader, so
  * text formats go in as a string and binary ones as the browser `buffer` package's Buffer,
  * the only kind the parsers' binary readers recognise.
  */
@@ -29,14 +31,16 @@ function toFile(bytes: Uint8Array, name: string): File | Uint8Array | string {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   if (typeof FileReader !== "undefined") return new File([copy.buffer], name);
-  if (/\.(dna|prot|ab1|abi|geneious)$/i.test(name)) return PolyfillBuffer.from(copy.buffer);
+  if (binaryFile.test(name)) return PolyfillBuffer.from(copy.buffer);
   return new TextDecoder().decode(copy);
 }
 
 /** Parses any supported sequence file. Throws with a readable message if nothing could be read. */
 export async function parseSequenceFile(bytes: Uint8Array, path: string): Promise<ParsedFile> {
   const name = basename(path);
-  const results = await anyToJson(toFile(bytes, name), { fileName: name, acceptParts: true });
+  const text = binaryFile.test(name) ? "" : new TextDecoder().decode(bytes);
+  const genbank = /^\s*LOCUS\b/.test(text) ? normalizeJoinedComplements(text) : null;
+  const results = await anyToJson(genbank ?? toFile(bytes, name), { fileName: name, acceptParts: true });
   const ok = (results || []).filter(r => r && r.success && r.parsedSequence);
   const warnings = (results || []).flatMap(r => r?.messages || []).filter(m => !/^Parsed using/i.test(m));
   if (!ok.length) {
@@ -49,12 +53,9 @@ export async function parseSequenceFile(bytes: Uint8Array, path: string): Promis
     return s;
   });
   // The generic parser misreads quotes and wrapped lines in GenBank qualifier values.
-  if (extension(path) !== "dna") {
-    const text = new TextDecoder().decode(bytes);
-    if (/^\s*LOCUS\b/.test(text)) {
-      const tables = readFeatureTables(text);
-      if (tables.length === sequences.length) sequences.forEach((s, i) => fixQualifiers([listOf(s.features), listOf(s.primers), listOf(s.parts)], tables[i], !s.circular));
-    }
+  if (genbank) {
+    const tables = readFeatureTables(genbank);
+    if (tables.length === sequences.length) sequences.forEach((s, i) => fixQualifiers([listOf(s.features), listOf(s.primers), listOf(s.parts)], tables[i], !s.circular));
   }
   // The generic parser skips primers stored in SnapGene files.
   if (extension(path) === "dna" && sequences.length === 1) {

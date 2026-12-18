@@ -23,6 +23,8 @@ with Unreleased's notes and leaves them where they are.
   release.
 - After Select All, reverse-complementing a plasmid now keeps features and primers
   that cross the origin on the correct bases.
+- GenBank files that mark each part of a reverse-strand feature separately now open
+  with the parts in the correct order, even across the origin.
 - In a browser, a new upload no longer inherits a previous upload’s map rotation
   or hides the offer to look for features because you dismissed it on another file.
 - **Settings in tabs.** Settings is split into General, Maps and sequences, Primers,

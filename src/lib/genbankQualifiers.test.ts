@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { formatQualifier, readFeatureTables } from "./genbankQualifiers.ts";
+import { formatQualifier, normalizeJoinedComplements, readFeatureTables } from "./genbankQualifiers.ts";
 import { parseSequenceFile, serialize } from "../doc/fileio.ts";
 import { fromParsed, toParsed } from "../doc/convert.ts";
 
@@ -238,4 +238,19 @@ test("a value cut the old way, with its lines joined with nothing between, still
   ].join("\n");
   assert.equal(old.split("\n")[3].length, 79);
   assert.equal(readFeatureTables(old)[0][0].qualifiers[0][1], value);
+});
+
+test("only a join of local, individually complemented ranges changes, never a note", () => {
+  const join = "join(complement(40..50),complement(2..8))";
+  const mixed = "join(complement(40..50),2..8)";
+  const remote = "join(complement(AB123.1:40..50),complement(2..8))";
+  const text = `FEATURES             Location/Qualifiers
+     misc_feature    ${join}
+                     /note="A location
+                     ${join}"
+     misc_feature    ${mixed}
+     misc_feature    ${remote}
+ORIGIN
+//`;
+  assert.equal(normalizeJoinedComplements(text), text.replace(join, "complement(join(2..8,40..50))"));
 });

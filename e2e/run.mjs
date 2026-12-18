@@ -2419,6 +2419,16 @@ async function main() {
     await s.exec(`${doc} s.undo();`);
     check("One undo takes all of them back out again", await s.waitFor(`window.__strandivo.store.data.features.length === ${featuresBefore}`, 5000));
 
+    // Undo while a button has focus changes the annotations without changing the bases.
+    await s.exec(`${doc} s.apply({ ...s.data, features: [] }, "Remove features for detection");
+      window.__strandivo.command("detect-features");`);
+    check("A fresh search offers features for the unannotated document", await s.waitFor("document.querySelector('.sv-detect-row') && document.querySelector('.sv-dialog-foot .sv-btn-primary:enabled')", 20000));
+    await s.exec('document.querySelector(".sv-dialog-foot .sv-btn-primary").focus(); window.__strandivo.command("undo");');
+    check("Undo after detection removes stale suggestions and Add, leaving the restored features intact",
+      await s.waitFor(`window.__strandivo.store.data.features.length === ${featuresBefore} && /search again/.test(document.querySelector('.sv-detect-list')?.textContent) && !document.querySelector('.sv-detect-row, .sv-dialog-foot .sv-btn-primary')`, 3000));
+    await s.press(ESCAPE);
+    await s.waitFor("!document.querySelector('.sv-dialog')", 3000);
+
     await checkMapRegionDisplay(s, check);
     await checkMapImage(s, check, async label => {
       const saved = await savedImages(s, "sv-map-image", [label]);

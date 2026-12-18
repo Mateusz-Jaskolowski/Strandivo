@@ -10,6 +10,7 @@ import {
   describeMatch,
   describeSource,
   describeWhere,
+  detectionMatches,
   existingFrom,
   featuresFrom,
   groupSuggestions,
@@ -138,6 +139,19 @@ test("what the document sends about the features it already has", () => {
     existingFrom([{ type: "CDS", start: 10, end: 99, strand: -1 }]),
     [{ kind: "CDS", start: 10, end: 99, strand: -1 }]
   );
+});
+
+test("a detection search stays current only while all its inputs match", () => {
+  const feature = { id: "a", name: "first", type: "gene", start: 1, end: 4, strand: 1 as const, notes: {}, raw: {} };
+  const data = { sequence: "ACGTAC", circular: true, features: [feature] };
+  const request = { sequence: data.sequence, circular: data.circular, existing: existingFrom(data.features) };
+  assert.ok(detectionMatches(request, { ...data, features: [{ ...feature, name: "renamed" }] }));
+  assert.ok(!detectionMatches(request, { ...data, sequence: "ACGTAT" }));
+  assert.ok(!detectionMatches(request, { ...data, circular: false }));
+  assert.ok(!detectionMatches(request, { ...data, features: [] }));
+  for (const change of [{ type: "CDS" }, { start: 0 }, { end: 5 }, { strand: -1 as const }]) {
+    assert.ok(!detectionMatches(request, { ...data, features: [{ ...feature, ...change }] }));
+  }
 });
 
 test("a file is only called unannotated when it really is thin", () => {

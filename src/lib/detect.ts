@@ -6,7 +6,7 @@
 // (crates/seqcore/src/annotate.rs); this is only the part between it and the user, so it
 // stays pure and `npm test` covers it.
 
-import { newId, type SeqFeature, type Strand } from "./seqdata.ts";
+import { newId, type SeqData, type SeqFeature, type Strand } from "./seqdata.ts";
 
 /** A feature the file already has, so the same thing isn't suggested again. */
 export interface ExistingFeature {
@@ -170,4 +170,13 @@ export const plural = (n: number, one: string, many = `${one}s`) => `${num(n)} $
 /** What the document should send with a detection request. */
 export function existingFrom(features: { type: string; start: number; end: number; strand: number }[]): ExistingFeature[] {
   return features.map(f => ({ kind: f.type, start: f.start, end: f.end, strand: f.strand }));
+}
+
+/** Only changes to inputs the core searched invalidate its suggestions. */
+export function detectionMatches(request: DetectRequest, current: Pick<SeqData, "sequence" | "circular" | "features">): boolean {
+  return request.sequence === current.sequence && request.circular === current.circular &&
+    request.existing.length === current.features.length && request.existing.every((previous, i) => {
+      const f = current.features[i];
+      return previous.kind === f.type && previous.start === f.start && previous.end === f.end && previous.strand === f.strand;
+    });
 }

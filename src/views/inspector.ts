@@ -155,8 +155,12 @@ export class Inspector {
   }
 
   render() {
-    const { range, ranges, focus, caret, enzymes } = this.ctx.store.selection;
-    const key = `${focus?.kind}:${focus?.id}:${focus?.region}:${range?.start}:${range?.end}:${range ? "" : caret}:${this.ctx.tab}:${enzymes?.join(",") ?? ""}:${ranges?.map(r => `${r.start}-${r.end}`).join(",") ?? ""}`;
+    const { range, ranges, focus, caret, enzymes, codons } = this.ctx.store.selection;
+    // A codon and an ordinary selection can cover the same bases. Only a codon
+    // identifies which CDS was clicked, even when several overlap.
+    const picks = codons?.picks;
+    const owner = picks?.length && picks.every(p => p.feature === picks[0].feature) ? picks[0].feature : undefined;
+    const key = `${owner}:${focus?.kind}:${focus?.id}:${focus?.region}:${range?.start}:${range?.end}:${range ? "" : caret}:${this.ctx.tab}:${enzymes?.join(",") ?? ""}:${ranges?.map(r => `${r.start}-${r.end}`).join(",") ?? ""}`;
     // Don't rebuild (and lose focus in a field) when nothing relevant changed.
     if (key === this.lastKey && this.el.childElementCount) return;
     this.lastKey = key;
@@ -164,7 +168,7 @@ export class Inspector {
     this.updateRegionList = () => {};
     const d = this.ctx.store.data;
     let content: Node[];
-    if (ranges) content = this.multipleRanges(ranges);
+    if (ranges) content = this.multipleRanges(ranges, owner);
     else if (focus?.kind === "feature") {
       const f = d.features.find(x => x.id === focus.id);
       content = f ? this.feature(f) : this.overview();
@@ -179,7 +183,7 @@ export class Inspector {
     } else if (focus?.kind === "orf") {
       const o = orfs(d, this.ctx.options.orfOptions).find(x => x.id === focus.id);
       content = o ? this.orf(o) : range ? this.range(range) : this.overview();
-    } else if (range) content = this.range(range);
+    } else if (range) content = this.range(range, owner);
     else content = this.overview();
     // A field marked data-keep (the primer's sequence, edited live) keeps focus and caret
     // across the redraw its own edit causes, and keystrokes made since it last applied.
@@ -423,7 +427,8 @@ export class Inspector {
         cds && !prot.startsWith("M") ? h("p", { class: "sv-small sv-dim" }, "Doesn't start with ATG.") : null,
         properties?.earlyStop != null ? this.earlyStopWarning(properties.earlyStop) : null,
         properties?.unknown ? h("p", { class: "sv-small sv-text-warn" }, extinctionNote(properties)) : null,
-        this.viewOther({ start: f.start, end: f.end })
+        this.viewOther({ start: f.start, end: f.end }),
+        this.button("Delete feature", () => this.removeFeature(f), { icon: "trash", danger: true })
       )
     );
     if (properties) out.push(this.regionsSection(f, prot), this.proteinSection(properties, this.proteinDetails(f), true));
@@ -487,11 +492,10 @@ export class Inspector {
       h(
         "div",
         { class: "sv-insp-actions" },
-        this.button("Copy DNA", () => this.actions.copy(f.strand === -1 ? reverseComplement(bases) : bases, `${f.name} (${fmt(len)} bp)`), { icon: "copy" }),
-        isCds(f) ? this.button("Copy protein", () => this.actions.copy(prot, "protein sequence"), { icon: "copy" }) : this.button("Delete", () => this.removeFeature(f), { icon: "trash", danger: true }),
+        this.button("Copy DNA", () => this.actions.copy(f.strand === -1 ? reverseComplement(bases) : bases, `${f.name} (${fmt(len)} bp)`), { icon: "copy", wide: !cds }),
+        cds ? this.button("Copy protein", () => this.actions.copy(prot, "protein sequence"), { icon: "copy" }) : null,
         this.button("Design primers to amplify", () => this.actions.designPrimers({ start: f.start, end: f.end }, f.name, f.strand), { primary: true, icon: "pcr", wide: true }),
-        isCds(f) ? this.button("Mutagenesis primers…", () => openMutagenesisDialog(this.ctx, { cds: f.id, range: { start: f.start, end: f.end } }), { wide: true }) : null,
-        isCds(f) ? this.button("Delete feature", () => this.removeFeature(f), { icon: "trash", danger: true, wide: true }) : null
+        cds ? this.button("Mutagenesis primers…", () => openMutagenesisDialog(this.ctx, { cds: f.id, range: { start: f.start, end: f.end } }), { wide: true }) : null
       )
     );
     return out;
@@ -1291,7 +1295,14 @@ export class Inspector {
 
   // ---------- range ----------
 
-  private range(r: Range): Node[] {
+  private selectCds(id?: string) {
+    const store = this.ctx.store;
+    const f = id && store.data.features.find(f => f.id === id);
+    if (!f || !isCds(f)) return null;
+    return this.button("Select CDS", () => store.selectRange({ start: f.start, end: f.end }, { kind: "feature", id: f.id }, "inspector"));
+  }
+
+  private range(r: Range, owner?: string): Node[] {
     const d = this.ctx.store.data;
     const n = d.sequence.length;
     const len = rangeLength(r, n);
@@ -1304,7 +1315,7 @@ export class Inspector {
     ];
     if (tm !== null) rows.push(["Tm", tm]);
     const out: Node[] = [
-      h("div", { class: "sv-insp-head" }, h("h2", { class: "sv-insp-heading" }, "Selection"), this.facts(rows), this.viewOther(r))
+      h("div", { class: "sv-insp-head" }, h("h2", { class: "sv-insp-heading" }, "Selection"), this.facts(rows), this.viewOther(r), this.selectCds(owner))
     ];
     const targets = proteinRegionTargets(d, r);
     if (targets.length) out.push(this.section(
@@ -1338,12 +1349,12 @@ export class Inspector {
     return out;
   }
 
-  private multipleRanges(ranges: Range[]): Node[] {
+  private multipleRanges(ranges: Range[], owner?: string): Node[] {
     const bases = selectedBases(this.ctx.store.data.sequence, { range: null, ranges });
     return [
       h("div", { class: "sv-insp-head" }, h("h2", { class: "sv-insp-heading" }, "Selection"), this.facts([
         ["Stretches", String(ranges.length)], ["Length", `${fmt(bases.length)} bp`], ["GC", `${gcPercent(bases).toFixed(1)}%`]
-      ])),
+      ]), this.selectCds(owner)),
       this.foldSection("locations", "Locations", {}, h("div", { class: "sv-code" }, ranges.map(loc).join(", "))),
       h("div", { class: "sv-insp-actions" },
         this.button("Copy", () => this.actions.copy(bases, `${fmt(bases.length)} bp`), { icon: "copy" }),

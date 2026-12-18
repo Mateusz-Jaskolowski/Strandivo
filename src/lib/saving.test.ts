@@ -205,6 +205,40 @@ test("source features follow edits; one covering the whole sequence still does",
   );
 });
 
+test("whole and partial source qualifiers survive a save and a later edit", async () => {
+  const doc = await reopen(`LOCUS       sample 30 bp DNA linear
+FEATURES             Location/Qualifiers
+     source          1..30
+                     /organism="synthetic construct"
+                     /number=12
+                     /note="Reference https://example.org/records/77?file=example"
+                     /note="A second ""quoted"" value"
+     source          10..19
+                     /label="piece"
+                     /number=7
+                     /note="part"
+ORIGIN
+        1 aaaaaaaaaa aaaaaaaaaa aaaaaaaaaa
+//
+`);
+  // The parser returns unquoted numbers as numbers. Saved qualifier values are text.
+  assert.deepEqual(doc.data.sources[0].notes.number, [12]);
+  const saved = await reopen(save(doc));
+  const edited = await reopen(save(saved, insertBases(saved.data, 3, "AAAA")));
+  for (const file of [saved, edited]) {
+    const [whole, piece] = file.data.sources;
+    assert.deepEqual(file.wholeSources, [whole.id]);
+    assert.deepEqual([whole.start, whole.end], [0, file.data.sequence.length - 1]);
+    assert.deepEqual(whole.notes, {
+      organism: ["synthetic construct"],
+      number: ["12"],
+      note: ["Reference https://example.org/records/77?file=example", 'A second "quoted" value']
+    });
+    assert.deepEqual(piece.notes, { number: ["7"], note: ["part"] });
+    assert.deepEqual([piece.start, piece.end], file === saved ? [9, 18] : [13, 22]);
+  }
+});
+
 test("an edited description is saved, on one line, in GenBank and FASTA", async () => {
   const doc = await open("testdata/e2e/pUC19-annotated.gb");
   const data = { ...doc.data, description: "Line one\nLine two" };

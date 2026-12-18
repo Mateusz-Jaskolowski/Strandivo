@@ -45,6 +45,9 @@ with Unreleased's notes and leaves them where they are.
 - When a feature spans the whole plasmid, the inspector now lists features, primers and
   cut sites that cross its starting point. Deleting the whole plasmid now warns that
   features crossing the origin will be removed.
+- Long repeats that match exactly no longer appear as a large deletion and insertion.
+  If a stretch is too large to align reliably, Strandivo flags the read and leaves
+  it out of the consensus.
 - Closing a file while reads are loading or aligning stops late errors and keeps the
   old tab from overwriting the reads remembered for a reopened file.
 - When several reads come from one file, reopening a check or the original document

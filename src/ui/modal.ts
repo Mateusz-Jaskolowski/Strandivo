@@ -96,6 +96,27 @@ export interface DialogOptions {
   onClose?: () => void;
   /** Escape while this dialog is on top: true if it was handled here, so the dialog stays. */
   onEscape?: () => boolean;
+  /** Allow an outside click before any field changes. Editors can protect non-field edits too. */
+  dismissOnBackdrop?: true | (() => boolean);
+}
+
+/** A drag that starts inside and ends outside can send its click to the overlay. */
+function backdropClicks(overlay: HTMLElement, canClose: () => boolean, close: () => void) {
+  let edited = false;
+  let start: PointerEvent | null = null;
+  const changed = () => { edited = true; };
+  overlay.addEventListener("input", changed, true);
+  overlay.addEventListener("change", changed, true);
+  overlay.addEventListener("pointerdown", e => {
+    start = e.target === overlay && e.button === 0 && e.isPrimary && !edited && canClose() ? e : null;
+  }, true);
+  overlay.addEventListener("pointercancel", () => { start = null; });
+  overlay.addEventListener("click", e => {
+    const down = start;
+    start = null;
+    if (!down || edited || e.target !== overlay || e.button !== 0 || !canClose()) return;
+    if (Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) <= 5) close();
+  });
 }
 
 /**
@@ -146,6 +167,8 @@ export function openDialog(o: DialogOptions): Dialog {
     if (Number.isFinite(room)) e.target.style.maxHeight = `${e.target.offsetHeight + Math.max(0, room)}px`;
   });
   const overlay = h("div", { class: "sv-dialog-overlay" }, el);
+  const dismiss = o.dismissOnBackdrop;
+  if (dismiss) backdropClicks(overlay, () => layers.at(-1) === layer && (dismiss === true || dismiss()), close);
   document.body.appendChild(overlay);
   positionToasts();
   document.addEventListener("keydown", onKey, true);

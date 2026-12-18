@@ -790,6 +790,16 @@ async function main() {
       const pr = document.querySelector('.sv-pdlg-preview .sv-ctx-primer')?.getBoundingClientRect();
       return !!(box && pr && pr.top >= box.top - 2 && pr.bottom <= box.bottom + 2 && pr.left >= box.left - 2 && pr.right <= box.right + 2);`);
     check("Primer dialog preview renders inside its preview box", previewInside);
+    const titlePoint = await s.exec("const r = document.querySelector('.sv-dialog-title').getBoundingClientRect(); return [r.left + 8, r.top + 6];");
+    await s.drag(titlePoint, [8, 8]);
+    check("Dragging out of a primer dialog leaves it open", await s.exec("return !!document.querySelector('.sv-pdlg-name')"));
+    await s.clickAt([8, 8]);
+    check("Clicking outside an untouched primer dialog cancels it", await s.waitFor("!document.querySelector('.sv-dialog') && !window.__strandivo.store.data.primers.length", 3000));
+    await s.exec("window.__e2eMenu.find(e => e.label === 'Add reverse primer').run();");
+    await s.waitFor("document.querySelector('.sv-pdlg-name')", 3000);
+    await s.exec("const input = document.querySelector('.sv-pdlg-name'); input.value = 'Draft'; input.dispatchEvent(new Event('input', { bubbles: true }));");
+    await s.clickAt([8, 8]);
+    check("Clicking outside keeps an edited primer draft", await s.exec("return document.querySelector('.sv-pdlg-name')?.value === 'Draft'"));
     await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Add primer']", "xpath");
     await s.waitFor("!document.querySelector('.sv-dialog') && window.__strandivo.store.data.primers.length >= 1", 5000);
     const added = await s.exec(`${doc} const p = s.data.primers.at(-1); return p && { start: p.start, end: p.end, strand: p.strand, rc: p.bases === [...s.data.sequence.slice(100, 120).toUpperCase()].reverse().map(c => ({ A: 'T', T: 'A', G: 'C', C: 'G' })[c]).join('') };`);

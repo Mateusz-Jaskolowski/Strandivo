@@ -21,6 +21,8 @@ with Unreleased's notes and leaves them where they are.
   itself. Previews are labelled, their notes are on GitHub, and they install the same
   way, only when you choose. Turning it off keeps the version you have until the next
   release.
+- Click outside a primer dialog to close it. After you change a field, the dialog
+  stays open so you can finish the edit.
 - On circular maps and in exported images, a feature’s name sits on its longest
   continuous part or outside the circle, so letters no longer disappear over gaps.
 - After Select All, reverse-complementing a plasmid now keeps features and primers

@@ -53,7 +53,7 @@ export function mutagenesisTarget(ctx: DocContext): MutagenesisTarget {
 }
 
 export function openMutagenesisDialog(ctx: DocContext, initial: MutagenesisTarget = mutagenesisTarget(ctx)) {
-  const dlg = ctx.openDialog({ title: "Mutagenesis primers", note: "Design whole-plasmid site-directed mutagenesis primers.", width: 760 });
+  const dlg = ctx.openDialog({ dismissOnBackdrop: true, title: "Mutagenesis primers", note: "Design whole-plasmid site-directed mutagenesis primers.", width: 760 });
   const d0 = ctx.store.data;
   const n = d0.sequence.length;
   const coding = d0.features.filter(isCoding);

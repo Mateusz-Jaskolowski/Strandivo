@@ -85,7 +85,6 @@ export class ReadSet {
   minQuality = loadSettings().minQuality;
   trimCutoff = loadSettings().trimCutoff;
   private amberAsQ = loadSettings().amberAsQ;
-  running = false;
   /** How many reads usage statistics last counted, so aligning again after an edit doesn't count. */
   private counted = 0;
   /** Asked to align while aligning: go again with what changed. */
@@ -93,6 +92,7 @@ export class ReadSet {
   private closed = false;
   private consequences = new Map<Difference, Consequence[]>();
   private peakCache = new WeakMap<CloneResult, ClonePeaks>();
+  private runningVersion: string | null = null;
   private alignedVersion: string | null = null;
   private nextId = 1;
   private listeners = new Set<() => void>();
@@ -124,6 +124,10 @@ export class ReadSet {
 
   get count() {
     return this.reads.length;
+  }
+
+  get running() {
+    return this.runningVersion !== null;
   }
 
   get stale() {
@@ -315,12 +319,28 @@ export class ReadSet {
     this.regrouped();
   }
 
-  clear() {
-    this.reads = [];
+  private discardResults() {
     this.results = [];
     this.clones = [];
     this.consequences.clear();
+    this.alignedVersion = null;
+  }
+
+  clear() {
+    this.reads = [];
+    this.again = false;
+    this.discardResults();
     this.emit();
+  }
+
+  /** Never show results for the previous reference, even while Reads is hidden. */
+  referenceChanged(visible: boolean) {
+    if (this.closed || !this.count) return;
+    this.discardResults();
+    this.again = false;
+    const align = visible && this.reference().sequence.length > 0;
+    if (!align || this.running) this.emit();
+    if (align) void this.run();
   }
 
   /** Applies changed settings; re-aligns if they affect the results. */
@@ -335,7 +355,7 @@ export class ReadSet {
 
   /** Re-aligns if the sequence was edited since the last run. */
   async refreshIfStale() {
-    if (this.stale) await this.run();
+    if (this.stale && this.runningVersion !== this.reference().version) await this.run();
   }
 
   private input(r: LoadedRead): AlignReadInput {
@@ -361,10 +381,10 @@ export class ReadSet {
       this.again = true;
       return;
     }
+    this.again = false;
     const ref = this.reference();
     if (!this.reads.length) {
-      this.results = [];
-      this.clones = [];
+      this.discardResults();
       this.emit();
       return;
     }
@@ -372,8 +392,8 @@ export class ReadSet {
       toast("This document has no sequence to align to.", "error");
       return;
     }
-    this.running = true;
-    this.again = false;
+    this.runningVersion = ref.version;
+    const superseded = () => this.closed || this.again || !this.count || ref.version !== this.reference().version;
     this.emit();
     try {
       const n = ref.sequence.length;
@@ -387,7 +407,7 @@ export class ReadSet {
         trimCutoff: this.trimCutoff,
         variable: variableRanges(regions, n)
       });
-      if (this.closed) return;
+      if (superseded()) return;
       // A clone's bases in variable regions are its contents, not changes to count.
       this.results = response.reads.map(r => ({ ...r, ...splitVariable(r.differences, regions, n) }));
       this.clones = response.clones.map(c => ({ ...c, ...splitVariable(c.differences, regions, n) }));
@@ -414,13 +434,13 @@ export class ReadSet {
         }
       }
     } catch (e) {
-      if (this.closed) return;
+      if (superseded()) return;
       toast(`Alignment failed: ${e instanceof Error ? e.message : e}`, "error", 8000);
     } finally {
-      this.running = false;
-      this.emit();
+      this.runningVersion = null;
+      if (this.again && !this.closed) await this.run();
+      else this.emit();
     }
-    if (this.again) await this.run();
   }
 
   consequencesOf(d: Difference): Consequence[] {

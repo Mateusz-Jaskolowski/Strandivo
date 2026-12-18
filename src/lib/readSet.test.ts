@@ -22,12 +22,7 @@ for (const fails of [false, true]) {
       if (fails) throw new Error("late failure");
       return { reads: [], clones: [] };
     };
-    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
-    Object.defineProperty(globalThis, "window", { configurable: true, value: { __strandivoAlign: align } });
-    t.after(() => {
-      if (previous) Object.defineProperty(globalThis, "window", previous);
-      else Reflect.deleteProperty(globalThis, "window");
-    });
+    mockAlignment(t, align);
 
     const reads = new ReadSet(reference);
     let remembered = 0;
@@ -96,4 +91,72 @@ test("records in one file keep separate groups and their order through both ways
   const old = make();
   await old.addFiles([many], [{ path: many.path, clone: "#g1" }]);
   assert.deepEqual(old.groups().map(g => g.reads), [[0, 1, 2, 3, 4]]);
+});
+
+function mockAlignment(t: import("node:test").TestContext, align: (request: { reference: string }) => Promise<unknown>) {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { __strandivoAlign: align } });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "window", previous);
+    else Reflect.deleteProperty(globalThis, "window");
+  });
+}
+
+const alignedTo = (name: string) => ({
+  reads: [{ name, status: "aligned", differences: [] }],
+  clones: [{ key: "first", reads: [0], differences: [], conflicts: [] }]
+});
+
+for (const fails of [false, true]) {
+  test(`reference edits publish only the latest result after a late ${fails ? "error" : "reply"}`, async t => {
+    const ref = reference();
+    const reads = new ReadSet(() => ref);
+    const requests: string[] = [];
+    const published: string[] = [];
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    let start!: () => void;
+    const started = new Promise<void>(resolve => { start = resolve; });
+    mockAlignment(t, async request => {
+      requests.push(request.reference);
+      if (requests.length === 1) {
+        start();
+        await pending;
+        if (fails) throw new Error("outdated");
+      }
+      return alignedTo(request.reference);
+    });
+    reads.onChange(() => published.push(...(reads.summary()?.readNames ?? [])));
+    const adding = reads.addFiles([file]);
+    await started;
+    for (const version of ["2", "3"]) {
+      Object.assign(ref, { version, sequence: version === "2" ? "ACTT" : "ACTG" });
+      reads.referenceChanged(true);
+    }
+    release();
+    await adding;
+    assert.deepEqual(requests, ["ACGT", "ACTG"]);
+    assert.deepEqual(published, ["ACTG"]);
+    assert.equal(reads.stale, false);
+  });
+}
+
+test("a hidden reference edit clears summaries immediately and waits for Reads to open", async t => {
+  const ref = reference();
+  const reads = new ReadSet(() => ref);
+  let calls = 0;
+  mockAlignment(t, async request => {
+    calls++;
+    return alignedTo(request.reference);
+  });
+  await reads.addFiles([file]);
+  assert.equal(reads.summary()?.aligned, 1);
+  Object.assign(ref, { sequence: "ACTT", version: "2" });
+  reads.referenceChanged(false);
+  assert.equal(reads.summary(), null);
+  assert.equal(reads.clones.length, 0);
+  assert.equal(calls, 1);
+  await reads.refreshIfStale();
+  assert.deepEqual(reads.summary()?.readNames, ["ACTT"]);
+  assert.equal(calls, 2);
 });

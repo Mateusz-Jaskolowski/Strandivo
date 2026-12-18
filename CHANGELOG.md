@@ -52,6 +52,8 @@ with Unreleased's notes and leaves them where they are.
 - Long repeats that match exactly no longer appear as a large deletion and insertion.
   If a stretch is too large to align reliably, Strandivo flags the read and leaves
   it out of the consensus.
+- Reads now updates after an edit or Undo while the tab is open. Info hides the
+  previous results until the reads align again.
 - Closing a file while reads are loading or aligning stops late errors and keeps the
   old tab from overwriting the reads remembered for a reopened file.
 - When several reads come from one file, reopening a check or the original document

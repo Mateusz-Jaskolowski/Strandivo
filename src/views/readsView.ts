@@ -915,14 +915,14 @@ export class ReadsView {
         view("differences", count ? `Differences ${count}` : "Differences"),
         groups > 1 && view("summary", "Summary")
       ),
-      aligned < r.count && h("span", { class: "sv-reads-summary" }, `${aligned} of ${plural(r.results.length || r.count, "read")} aligned`),
+      !!r.results.length && aligned < r.count && h("span", { class: "sv-reads-summary" }, `${aligned} of ${plural(r.results.length || r.count, "read")} aligned`),
       shown === "clones" && !matching && unique < groups && h("span", { class: "sv-pane-note" }, `${fmt(unique)} different`),
       matching && this.matchingStrip().note,
       shown === "coverage" && !!cov && h("span", { class: "sv-pane-note" }, `${fmt(cov!.covered)} of ${fmt(n)} bp covered (${Math.floor((cov!.covered / n) * 100)}%)`),
       conflicts > 0 && h("span", { class: "sv-pane-note sv-text-warn" }, `Reads disagree at ${plural(conflicts, "place")}`),
-      r.stale && h("span", { class: "sv-pane-note sv-text-warn" }, "Sequence edited since alignment"),
+      !r.running && r.stale && h("span", { class: "sv-pane-note sv-text-warn" }, "Sequence edited since alignment"),
       h("span", { class: "sv-push" }),
-      h("button", { type: "button", class: "sv-btn sv-btn-small", disabled: matching && shown !== "coverage" && shown !== "differences", title: this.copyTitle(shown), onclick: () => this.copySummary(shown) }, iconSvg("copy", 14), "Copy summary"),
+      h("button", { type: "button", class: "sv-btn sv-btn-small", disabled: !r.results.length || matching && shown !== "coverage" && shown !== "differences", title: this.copyTitle(shown), onclick: () => this.copySummary(shown) }, iconSvg("copy", 14), "Copy summary"),
       groups > 1 && h("button", { type: "button", class: "sv-btn sv-btn-small", disabled: matching, title: "Copy each different clone's sequence", onclick: (e: MouseEvent) => this.copyMenu(e) }, "Copy…"),
       h("button", { type: "button", class: "sv-btn sv-btn-small", disabled: !aligned, title: "Fill in the verification fields on the Info tab", onclick: () => this.actions.recordInInfo() }, "Record result")
     ];
@@ -2095,7 +2095,6 @@ export class ReadsView {
       label = "Insert bases from read";
     }
     store.apply(next, label, { range: null, caret: d.refPos, anchor: null, focus: null });
-    void this.reads.run();
   }
 
   private featuresSection(results: ReadResult[], title: string, differences?: Difference[]): HTMLElement {

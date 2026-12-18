@@ -30,6 +30,7 @@ export interface SequencingSummary {
 }
 
 export interface ReadsOverview {
+  unavailable?: string;
   reads: number;
   aligned: number;
   covered: number;
@@ -328,6 +329,7 @@ export class InfoPanel {
       h("button", { class: "ps-link", onclick: () => this.cb.openReads() }, r ? "Open reads" : "Add reads")
     );
     if (!r) return h("section", { class: "ps-info-section", "aria-label": "Sequencing" }, head, h("p", { class: "ps-muted ps-small" }, "No reads aligned yet. Drop .ab1 files on the window to check this construct."));
+    if (r.unavailable) return h("section", { class: "ps-info-section", "aria-label": "Sequencing" }, head, h("p", { class: "ps-muted ps-small" }, r.unavailable));
     const pct = r.total ? Math.floor((r.covered / r.total) * 100) : 0;
     const failed = r.reads - r.aligned;
     return h(

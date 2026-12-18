@@ -2896,6 +2896,10 @@ async function main() {
     const noMatch = await s.exec("return Array.from(document.querySelectorAll('.sv-read-card')).filter(c => /No match/.test(c.textContent)).length");
     check("Two reads align, one unrelated read doesn't", /2 of 3 reads aligned/.test(summary) && noMatch === 1, `${summary}; ${noMatch} without a match`);
     check("Alignment view is drawn", await s.waitFor("Number(document.querySelector('.sv-aln')?.dataset.columns) > 2600", 15000));
+    await s.exec(`${doc} s.apply({ ...s.data, sequence: "N".repeat(s.data.sequence.length) }, "Temporary reference");`);
+    check("Editing while Reads is open refreshes the alignment", await s.waitFor("/0 of 3 reads aligned/.test(document.querySelector('.sv-reads-summary')?.textContent) && !document.querySelector('.sv-reads.sv-busy')", 15000));
+    await s.exec(`${doc} s.undo();`);
+    check("Undo restores the alignment without switching tabs", await s.waitFor("/2 of 3 reads aligned/.test(document.querySelector('.sv-reads-summary')?.textContent) && Number(document.querySelector('.sv-aln')?.dataset.columns) > 2600", 15000));
     await sleep(1200);
     const startScroll = await s.exec("return document.querySelector('.sv-aln-scroll').scrollLeft");
     check("Alignment opens where the reads start", startScroll > 0, `scrollLeft ${startScroll}`);

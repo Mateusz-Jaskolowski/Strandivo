@@ -27,6 +27,8 @@ with Unreleased's notes and leaves them where they are.
   that cross the origin on the correct bases.
 - GenBank files that mark each part of a reverse-strand feature separately now open
   with the parts in the correct order, even across the origin.
+- Detect features now asks you to search again if an edit or Undo makes the
+  suggestions out of date before you add them.
 - In a browser, a new upload no longer inherits a previous upload’s map rotation
   or hides the offer to look for features because you dismissed it on another file.
 - **Settings in tabs.** Settings is split into General, Maps and sequences, Primers,

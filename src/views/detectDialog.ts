@@ -13,6 +13,7 @@ import {
   describeMatch,
   describeSource,
   describeWhere,
+  detectionMatches,
   existingFrom,
   featuresFrom,
   groupSuggestions,
@@ -24,10 +25,13 @@ import {
 
 export function openDetectDialog(ctx: DocContext) {
   const start = ctx.store.data;
+  const request = { sequence: start.sequence, circular: start.circular, existing: existingFrom(start.features) };
+  let unsubscribe = () => {};
   const dlg = ctx.openDialog({
     title: "Detect features",
     note: `Common plasmid parts found in ${start.name || "this sequence"}.`,
-    width: 820
+    width: 820,
+    onClose: () => unsubscribe()
   });
 
   const list = h("div", { class: "sv-detect-list" });
@@ -85,12 +89,25 @@ export function openDetectDialog(ctx: DocContext) {
     );
   };
 
+  // Undo can change the document while the dialog is open, even after the
+  // suggestions have appeared. A late response must not restore stale rows.
+  const current = () => {
+    if (!dlg.el.isConnected || !addBtn.isConnected) return false;
+    if (detectionMatches(request, ctx.store.data)) return true;
+    unsubscribe();
+    list.replaceChildren(h("p", { class: "sv-text-warn", role: "alert" }, "The sequence or its features changed. Close this dialog and search again."));
+    dlg.footer.replaceChildren(cancelBtn);
+    return false;
+  };
+
   addBtn.addEventListener("click", () => {
+    if (!current()) return;
     const picked = found.filter(s => chosen.has(suggestionKey(s)));
     if (!picked.length) return;
     const d = ctx.store.data;
     const features = featuresFrom(picked, d.features.map(f => f.name));
     const first = features[0];
+    unsubscribe();
     // One step, so a single undo takes all of them back out again.
     ctx.store.apply(
       { ...d, features: [...d.features, ...features] },
@@ -109,23 +126,19 @@ export function openDetectDialog(ctx: DocContext) {
       list.replaceChildren(h("div", { class: "sv-empty sv-detect-empty" }, h("p", null, "Feature detection is only available in the desktop app.")));
       return;
     }
-    const d = ctx.store.data;
+    unsubscribe = ctx.store.subscribe(change => {
+      if (change.data) current();
+    });
     try {
-      const { suggestions } = await detectFeatures({
-        sequence: d.sequence,
-        circular: d.circular,
-        existing: existingFrom(d.features.map(f => ({ type: f.type, start: f.start, end: f.end, strand: f.strand })))
-      });
-      // The document may have been edited while the search ran.
-      if (ctx.store.data.sequence !== d.sequence) {
-        list.replaceChildren(h("p", { class: "sv-dim" }, "The sequence changed while searching. Close this and try again."));
-        return;
-      }
+      const { suggestions } = await detectFeatures(request);
+      if (!current()) return;
       found = suggestions;
       for (const s of found) if (isConfident(s)) chosen.add(suggestionKey(s));
       render();
       refreshButton();
     } catch (e) {
+      if (!current()) return;
+      unsubscribe();
       list.replaceChildren(h("p", { class: "sv-dim" }, `Couldn't search for features: ${e instanceof Error ? e.message : e}`));
     }
   })();

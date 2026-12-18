@@ -54,3 +54,46 @@ test("a file still being parsed when its tab closes is ignored", async () => {
   await adding;
   assert.equal(reads.count, 0);
 });
+
+test("records in one file keep separate groups and their order through both ways of saving", async t => {
+  const { checkFileText, parseCheckFile, matchByName } = await import("./readCheck.ts");
+  const { rememberedReads, rememberReads } = await import("../readChecks.ts");
+  const storage = new Map<string, string>();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+    getItem: (k: string) => storage.get(k), setItem: (k: string, v: string) => storage.set(k, v)
+  } });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  });
+  const make = () => {
+    const set = new ReadSet(reference);
+    set.run = async () => {};
+    return set;
+  };
+  const many = { name: "many.fa", path: "/many.fa", bytes: new TextEncoder().encode(">one\nAAA\n>two\nCCC\n>three\nGGG\n>four\nTTT\n>removed\nACG\n") };
+  const set = make();
+  await set.addFiles([many, file]);
+  const ids = set.reads.map(r => r.id);
+  set.groupReads([ids[0], ids[2]]);
+  set.groupReads([ids[1], ids[3]]);
+  set.remove(4);
+  set.applyDrop({ order: [ids[3], ids[1], ids[5], ids[2], ids[0]], moved: null });
+  const check = { reference: "/ref.gb", reads: set.saved() };
+  assert.equal(check.reads.length, 5);
+  rememberReads(check.reference, check);
+  const text = checkFileText("/x.svcheck", check);
+  assert.equal(JSON.parse(text).version, 2);
+  assert.ok(!text.includes("AAA"));
+  const moved = matchByName(parseCheckFile(text, "/elsewhere/x.svcheck"), [file.path, many.path]);
+  for (const c of [rememberedReads(check.reference)!, moved]) {
+    const again = make();
+    await again.addFiles([file, many], c.reads);
+    assert.deepEqual(again.groups().map(g => g.reads.map(i => again.reads[i].name)), [["four", "two"], ["read"], ["three", "one"]]);
+    assert.deepEqual(again.saved(), check.reads);
+  }
+  const old = make();
+  await old.addFiles([many], [{ path: many.path, clone: "#g1" }]);
+  assert.deepEqual(old.groups().map(g => g.reads), [[0, 1, 2, 3, 4]]);
+});

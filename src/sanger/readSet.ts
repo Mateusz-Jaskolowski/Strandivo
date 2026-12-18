@@ -11,7 +11,7 @@ import { cleanBaseCalls, peakRatios, usableQualities } from "../lib/chromatogram
 import { clonePeaks, type ClonePeaks } from "../lib/mixes.ts";
 import { guessClones, type CloneGuess } from "../lib/clones.ts";
 import type { Drop } from "../lib/readDrag.ts";
-import { savedClones, type ReadCheck, type SavedRead } from "../lib/readCheck.ts";
+import { fileRecords, savedClones, type ReadCheck, type SavedRead } from "../lib/readCheck.ts";
 import { splitVariable, variableFeatures, variableRanges } from "../lib/variable.ts";
 import { consequenceIn, describeDifference, featuresAt, type Consequence } from "../lib/genetics.ts";
 import type { Chromatogram, CloneDifference, CloneResult, Conflict, Difference, DiffKind, Feature, ReadResult } from "../lib/types.ts";
@@ -34,6 +34,7 @@ export interface LoadedRead {
   name: string;
   /** Where it was read from; null for a file picked in a browser. */
   path: string | null;
+  record?: SavedRead["record"];
   sequence: string;
   chromatogram: Chromatogram | null;
   /** Second peak over first at each base call (`peakRatios`), in file order. */
@@ -129,41 +130,47 @@ export class ReadSet {
     return this.reads.length > 0 && this.reference().version !== this.alignedVersion;
   }
 
-  /**
-   * Adds reads from files. `clones` (one per file, from a check) puts them in the groups
-   * the user made; null leaves a read to be grouped by its name.
-   */
-  async addFiles(files: PickedFile[], clones?: (string | null)[]) {
+  /** A check lists records in the user's order, which can interleave several files. */
+  async addFiles(files: PickedFile[], saved?: SavedRead[]) {
     if (this.closed) return;
     const failed: string[] = [];
-    const before = this.reads.length;
+    const requests = new Map<string, { read: SavedRead; order: number }[]>();
+    saved?.forEach((read, order) => {
+      if (!requests.has(read.path)) requests.set(read.path, []);
+      requests.get(read.path)!.push({ read, order });
+    });
     // Saved groups are named #g1, #g2… in each check: keep two checks' groups apart.
-    const batch = this.nextId;
-    for (const [i, f] of files.entries()) {
+    const batch = this.nextId++;
+    const added: LoadedRead[] = [];
+    for (const f of files) {
       try {
-        const clone = clones?.[i] ? `${clones[i]}@${batch}` : null;
         const parsed = await parseReadFile(f.bytes, f.path || f.name);
         if (this.closed) return;
-        const added = parsed.map(r => ({
-          rank: this.nextId,
-          id: `r${this.nextId++}`,
-          name: r.name,
-          path: f.path ?? null,
-          sequence: r.sequence,
-          chromatogram: r.chromatogram,
-          peaks: r.chromatogram ? peakRatios(r.chromatogram) : null,
-          qualities: r.qualities ?? null,
-          guess: { key: null, label: r.name },
-          clone
-        }));
-        this.reads = [...this.reads, ...added];
+        const wanted = saved ? requests.get(f.path ?? "") ?? [] : undefined;
+        for (const r of fileRecords(parsed, wanted)) {
+          added.push({
+            ...r,
+            id: `r${this.nextId++}`,
+            path: f.path ?? null,
+            peaks: r.chromatogram ? peakRatios(r.chromatogram) : null,
+            qualities: r.qualities ?? null,
+            guess: { key: null, label: r.name },
+            clone: r.clone ? `${r.clone}@${batch}` : null
+          });
+        }
       } catch (e) {
         if (this.closed) return;
         failed.push(`${f.name}: ${e instanceof Error ? e.message : e}`);
       }
     }
     if (failed.length) toast(`Couldn't read ${failed.length} file(s). ${failed[0]}`, "error", 6000);
-    if (this.reads.length > before) track("reads_added", { format: readFormat(files.map(f => f.path || f.name)), reads: this.reads.length - before });
+    if (!added.length) return;
+    // Stable sort keeps file order within each legacy entry. Append after any existing ranks.
+    added.sort((a, b) => a.rank - b.rank);
+    const first = this.reads.reduce((rank, r) => Math.max(rank, r.rank + 1), 0);
+    added.forEach((r, i) => { r.rank = first + i; });
+    this.reads = [...this.reads, ...added];
+    track("reads_added", { format: readFormat(files.map(f => f.path || f.name)), reads: added.length });
     // Names read together show which parts vary, so guess again with every name.
     const guesses = guessClones(this.reads.map(r => r.name));
     this.reads = this.reads.map((r, i) => ({ ...r, guess: guesses[i] }));
@@ -176,12 +183,7 @@ export class ReadSet {
       .map(i => this.reads[i])
       .filter((r): r is LoadedRead & { path: string } => r.path !== null);
     const clones = savedClones(withPath.map(r => ({ key: this.cloneKey(r), manual: r.clone !== null })));
-    const out: SavedRead[] = [];
-    withPath.forEach((r, i) => {
-      // Several reads from one FASTA file are saved once.
-      if (!out.some(x => x.path === r.path)) out.push({ path: r.path, clone: clones[i] });
-    });
-    return out;
+    return withPath.map((r, i) => ({ path: r.path, clone: clones[i], ...(r.record && { record: r.record }) }));
   }
 
   /** Uses a check's quality settings for these reads, until Settings change. */

@@ -34,6 +34,8 @@ with Unreleased's notes and leaves them where they are.
   features crossing the origin will be removed.
 - Closing a file while reads are loading or aligning stops late errors and keeps the
   old tab from overwriting the reads remembered for a reopened file.
+- When several reads come from one file, reopening a check or the original document
+  now keeps your groups and read order. Reads you removed stay out.
 
 ## 0.6.0
 

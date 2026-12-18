@@ -37,7 +37,7 @@ import { shownPath } from "./webFiles.ts";
 import { browserShortcut, shortcutHint } from "./lib/shortcuts.ts";
 import { appMenuButton } from "./views/appMenu.ts";
 import { basename, extension, SEQUENCE_EXTENSIONS, TEXT_READ_EXTENSIONS, TRACE_EXTENSIONS } from "./lib/files.ts";
-import { CHECK_EXTENSION, matchByName, parseCheckFile, type ReadCheck } from "./lib/readCheck.ts";
+import { CHECK_EXTENSION, checkPaths, matchByName, parseCheckFile, type ReadCheck } from "./lib/readCheck.ts";
 import type { SeqData } from "./lib/seqdata.ts";
 import { openDocument, type DocTab, type OpenSequence } from "./doc/document.ts";
 import { Home } from "./home.ts";
@@ -272,7 +272,7 @@ export function mountMain(root: HTMLElement, initial: (string | null)[]) {
     });
     const namedPath = named && (named.doc ? named.doc.path : named.path);
     if (namedPath) return { ...check, reference: namedPath };
-    const n = check.reads.length;
+    const n = checkPaths(check).length;
     const go = await choose(
       `Open “${basename(path)}”`,
       `Choose ${name}${n ? ` and the ${n === 1 ? "read" : `${n} reads`} this check lists` : ""}. Your browser opens only files you choose; Strandivo matches them by name.`,

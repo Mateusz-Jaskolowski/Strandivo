@@ -130,15 +130,17 @@ and CI checks that they exist.
 - **Keeping a check**: the app remembers each file's reads by path (`src/readChecks.ts`,
   local storage) and adds them again when the file opens. A check file (`.svcheck`,
   `src/lib/readCheck.ts`) holds paths relative to itself. Both keep only the groups the
-  user made; the rest are guessed again from the names. Reads picked in a browser have no
-  path, so they are neither remembered nor saved.
+  user made; the rest are guessed again from the names. A browser's visit-only uploads
+  can be saved in a check by filename but are never remembered across visits.
 - **Order of reads**: `LoadedRead.rank` is the user's order; the list, the coverage map,
   the alignment and the clones follow it through `ReadSet.order()`, and check files keep it.
   The Clones table does too until a heading sorts it (`sortedGroups` in
   `src/views/readsView.ts`); ties keep the user's order, and a third click goes back to it.
   Read indices stay as they were: `results` and the clones hold them, and reordering
   shouldn't mean aligning again. So never loop over `reads` where the order shows. A check
-  lists files, so reads from one FASTA file come back in the file's order.
+  with multi-record files uses version 2. Each selected record keeps its file index and a
+  fingerprint of its name and sequence. Reject a changed file before assigning any of its
+  groups. Version 1 entries still load the entire file in its own order.
 - **Dragging reads**: `src/lib/readDrag.ts` says what a drop means (a join, a move between
   rows or within a clone) and the view only says where the pointer is. It uses pointer
   events on the window, not HTML5 dragging, as the shell's native file drop can get in the

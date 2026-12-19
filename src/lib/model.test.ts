@@ -359,6 +359,20 @@ test("tail matches are the longest ones, on either strand and across the origin"
   assert.deepEqual(twice.map(m => [m.start, m.length]), [[0, 20], [20, 20]]);
 });
 
+test("repeated windows keep every distinct outer span in order, including across the origin", () => {
+  const text = "A".repeat(1000);
+  const query = "A".repeat(40);
+  for (const circular of [false, true]) {
+    const length = circular ? text.length : text.length - query.length + 1;
+    const expected = Array.from({ length }, (_, start) => ({
+      start, end: (start + query.length - 1) % text.length, strand: 1, length: query.length
+    }));
+    assert.deepEqual(tailMatches(query, text, circular), expected);
+  }
+  // Same coordinates on opposite strands are still two distinct results.
+  assert.deepEqual(tailMatches("AT".repeat(8), "AT".repeat(8), false).map(m => m.strand), [1, -1]);
+});
+
 test("binding sites on both strands and across the origin", () => {
   const seq = puc19();
   const fwd = findBindingSites("GTAAAACGACGGCCAGT", seq, true);

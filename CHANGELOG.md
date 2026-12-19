@@ -22,6 +22,8 @@ with Unreleased's notes and leaves them where they are.
   way, only when you choose. Turning it off keeps the version you have until the next
   release.
 - Send feedback now checks your reply address for invisible control characters.
+- Primer checks respond faster when the same stretch of a 5′ tail appears many
+  times in the sequence.
 - Click outside a primer dialog to close it. After you change a field, the dialog
   stays open so you can finish the edit.
 - On circular maps and in exported images, a feature’s name sits on its longest

@@ -537,7 +537,10 @@ export function tailMatches(tail: string, template: string, circular: boolean, m
     const needle = strand === 1 ? clean : reverseComplement(clean);
     // Every window of `min` bases is looked for, as the match may sit anywhere in the tail,
     // then grown both ways; a window inside a longer match is dropped below.
-    const spans: [number, number][] = [];
+    // Many windows grow into the same span. Only the longest at each start
+    // can survive containment. Keep ends exclusive and unwrapped until output.
+    const ends = new Map<number, number>();
+    let furthest = 0;
     for (let w = 0; w + min <= needle.length; w++) {
       let from = 0;
       for (;;) {
@@ -549,22 +552,20 @@ export function tailMatches(tail: string, template: string, circular: boolean, m
         let b = i + min;
         for (let k = w; k > 0 && a > 0 && text[a - 1] === needle[k - 1]; k--) a--;
         for (let k = w + min; k < needle.length && b < text.length && text[b] === needle[k]; k++) b++;
-        spans.push([a, b]);
+        if (b > (ends.get(a) ?? 0)) ends.set(a, b);
+        if (circular) furthest = Math.max(furthest, b - n);
       }
     }
-    for (const [a, b] of spans) {
-      if (spans.some(([c, e]) => (c < a && e >= b) || (c <= a && e > b))) continue;
-      out.push({ start: a % n, end: (b - 1) % n, strand, length: b - a });
+    // In start order, an earlier span contains this one if it reaches at
+    // least as far. On a circle the previous turn already covers [0, b - n)
+    // for each span crossing the origin, including ones we haven't visited yet.
+    for (const [a, b] of [...ends].sort(([x], [y]) => x - y)) {
+      if (b <= furthest) continue;
+      furthest = b;
+      out.push({ start: a, end: (b - 1) % n, strand, length: b - a });
     }
   }
-  // A match across the origin is found again from the part of it that follows the origin,
-  // since those bases also occur at the template's start. Counted around the circle they
-  // lie inside the longer match, so comparing raw coordinates would report one place twice.
-  const kept: TailMatch[] = [];
-  for (const m of out.sort((x, y) => y.length - x.length || x.start - y.start)) {
-    if (!kept.some(k => covers(k, m, n, circular))) kept.push(m);
-  }
-  return kept;
+  return out.sort((x, y) => y.length - x.length || x.start - y.start);
 }
 
 /**
@@ -585,13 +586,6 @@ function besideSite(m: TailMatch, site: PrimerSite, within: number, n: number, c
   const half = circular ? ((raw % n) + n) % n : raw;
   const gap = circular && half > n / 2 ? half - n : half;
   return gap >= 0 ? gap <= within : -gap <= m.length;
-}
-
-/** Whether every base of `inner` lies within `outer`, counted around a circular template. */
-function covers(outer: TailMatch, inner: TailMatch, n: number, circular: boolean): boolean {
-  if (outer.strand !== inner.strand) return false;
-  if (!circular) return inner.start >= outer.start && inner.start + inner.length <= outer.start + outer.length;
-  return (((inner.start - outer.start) % n) + n) % n + inner.length <= outer.length;
 }
 
 /** Ways to skip bases on either side whose longer side is `size`, as [primer, template]: a substitution first, then the closest indels. */

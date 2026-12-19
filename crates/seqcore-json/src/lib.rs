@@ -18,7 +18,7 @@ pub fn catalog_version() -> &'static str {
 }
 
 /// Aligns the reads of an [`AlignRequest`] given as JSON and returns the
-/// [`AlignResponse`] as JSON, or `{"error": "…"}` when the request doesn't parse.
+/// [`AlignResponse`] as JSON, or `{"error": "…"}` for an invalid request.
 pub fn align_json(request: &str) -> String {
     run(request, align)
 }
@@ -26,16 +26,17 @@ pub fn align_json(request: &str) -> String {
 /// Detects features for a [`DetectRequest`] given as JSON and returns the
 /// [`DetectResponse`] as JSON, or `{"error": "…"}` when the request doesn't parse.
 pub fn detect_json(request: &str) -> String {
-    run(request, detect)
+    run(request, |req| Ok(detect(req)))
 }
 
-fn run<Req, Res>(request: &str, f: impl FnOnce(Req) -> Res) -> String
+fn run<Req, Res>(request: &str, f: impl FnOnce(Req) -> Result<Res, String>) -> String
 where
     Req: serde::de::DeserializeOwned,
     Res: serde::Serialize,
 {
     let result = serde_json::from_str(request)
         .map_err(|e| format!("Bad request: {e}"))
-        .and_then(|req| serde_json::to_string(&f(req)).map_err(|e| e.to_string()));
+        .and_then(f)
+        .and_then(|response| serde_json::to_string(&response).map_err(|e| e.to_string()));
     result.unwrap_or_else(|message| serde_json::json!({ "error": message }).to_string())
 }

@@ -35,6 +35,9 @@ and CI checks that they exist.
   Ns in its CDRs gives none there, and a longer CDR3 is only "ins 18 bp".
 - **Variable regions**: a feature with a `/strandivo_variable` qualifier (anything, a pattern
   such as NNK, or named versions; `src/lib/variable.ts`) is a part a library varies. The
+  request uses zero-based, half-open ranges in the normalized reference. Split a region
+  across the origin into two ranges. Empty ranges are ignored. Inverted or out-of-bounds
+  nonempty ranges fail the request in both desktop and browser builds. The
   core aligns reads with these regions as N, so their edges come out right, but calls
   differences against the real bases. The read set then moves the differences in a region
   (bases inserted right next to it included) from `differences` to `variable`, on reads and

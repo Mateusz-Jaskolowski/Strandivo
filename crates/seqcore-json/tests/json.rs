@@ -267,3 +267,37 @@ fn a_bad_request_gives_an_error() {
         }
     }
 }
+
+#[test]
+fn variable_ranges_must_fit_the_normalized_reference_without_wrapping() {
+    for circular in [false, true] {
+        for invalid in [[3, 1], [2, 5], [5, 6]] {
+            let request = json!({
+                "reference": "AB - CD", "circular": circular, "reads": [],
+                "variable": [[0, 1], invalid]
+            });
+            let answer: Value = serde_json::from_str(&align_json(&request.to_string())).unwrap();
+            assert_eq!(keys(&answer), ["error"]);
+            let message = answer["error"].as_str().unwrap();
+            assert!(message.contains("Variable range 2"), "{message}");
+            assert!(message.contains("0 <= from < to <= 4"), "{message}");
+            let typed = seqcore_json::align(serde_json::from_value(request).unwrap());
+            assert_eq!(typed.err().as_deref(), Some(message));
+        }
+    }
+}
+
+#[test]
+fn empty_variable_ranges_are_no_ops_and_the_end_is_exclusive() {
+    let mut request = json!({
+        "reference": "ABCD", "circular": true, "reads": [],
+        "variable": [[3, 4], [0, 1]]
+    });
+    let expected = align_json(&request.to_string());
+    assert_eq!(
+        keys(&serde_json::from_str(&expected).unwrap()),
+        ["clones", "reads"]
+    );
+    request["variable"] = json!([[0, 0], [3, 4], [4, 4], [0, 1], [7, 7]]);
+    assert_eq!(align_json(&request.to_string()), expected);
+}

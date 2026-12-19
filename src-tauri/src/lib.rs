@@ -738,7 +738,7 @@ fn replace_after_write(path: &str, write: impl FnOnce(&mut std::fs::File) -> std
 async fn align_reads(request: seqcore_json::AlignRequest) -> Result<seqcore_json::AlignResponse, String> {
     tauri::async_runtime::spawn_blocking(move || seqcore_json::align(request))
         .await
-        .map_err(|e| format!("Alignment failed: {e}"))
+        .map_err(|e| format!("Alignment failed: {e}"))?
 }
 
 #[tauri::command]

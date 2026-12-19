@@ -418,20 +418,42 @@ async function checkHistoryShortcuts(s, initial) {
     await s.exec("for (const id of ['undo', 'redo', 'undo']) window.__strandivo.menu(id);");
     await expectSteps("Menu commands without keys each take one step", [first, both, first]);
 
-    await s.exec(`
-      const field = document.createElement("input");
-      window.__historyProbe.field = field;
-      document.body.append(field);
-      field.focus();
-    `);
-    await s.press("x");
-    const typed = await s.exec("return window.__historyProbe.field.value");
-    await s.press("z", [CTRL]);
-    await sleep(550);
-    const after = await s.exec("return window.__historyProbe.field.value");
-    const result = await read();
-    check("Ctrl+Z in a text field leaves document history alone",
-      typed === "x" && after === "" && !result.steps.length && result.length === first, JSON.stringify({ typed, after, ...result }));
+    // WebDriver can deliver Ctrl+Z without undoing the typed character in WebKitGTK.
+    // Compare identical inputs. Only the control stops the key before the window's
+    // shortcut handler, leaving the webview's default action available in both.
+    const fieldUndo = async isolated => {
+      await s.exec(`
+        const isolated = arguments[0];
+        const probe = window.__historyProbe;
+        const field = document.createElement("input");
+        probe.field = field;
+        probe.undoKey = null;
+        field.addEventListener("keydown", e => {
+          if (!e.ctrlKey || e.key.toLowerCase() !== "z") return;
+          probe.undoKey = e;
+          if (isolated) e.stopPropagation();
+        });
+        document.body.append(field);
+        field.focus();
+      `, isolated);
+      await s.press("x");
+      const typed = await s.exec("return window.__historyProbe.field.value");
+      await s.press("z", [CTRL]);
+      await sleep(550);
+      const result = await s.exec(`
+        const { field, undoKey, read } = window.__historyProbe;
+        const after = field.value;
+        const delivered = document.activeElement === field && undoKey !== null && !undoKey.defaultPrevented;
+        field.remove();
+        return { after, delivered, ...read() };
+      `);
+      return { typed, ...result };
+    };
+    const control = await fieldUndo(true);
+    const routed = await fieldUndo(false);
+    check("Ctrl+Z in a text field keeps the webview's behavior and leaves document history alone",
+      [control, routed].every(r => r.typed === "x" && r.delivered && !r.steps.length && r.length === first)
+        && routed.after === control.after, JSON.stringify({ control, routed }));
   } finally {
     await s.exec(`
       window.__historyProbe.field?.remove();

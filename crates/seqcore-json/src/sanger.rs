@@ -21,8 +21,8 @@ pub struct AlignRequest {
     pub min_quality: Option<u8>,
     #[serde(default)]
     pub trim_cutoff: Option<f64>,
-    /// Variable regions as half-open `[from, to)` ranges that never wrap (see
-    /// `Params::variable`).
+    /// Half-open `[from, to)` ranges in the normalized reference. Empty ranges
+    /// are ignored. Split a range crossing the origin into two before sending it.
     #[serde(default)]
     pub variable: Vec<[usize; 2]>,
 }
@@ -225,7 +225,7 @@ fn clone_dto(c: CloneResult) -> CloneResultDto {
     }
 }
 
-pub fn align(req: AlignRequest) -> AlignResponse {
+pub fn align(req: AlignRequest) -> Result<AlignResponse, String> {
     let mut params = Params {
         circular: req.circular,
         ..Params::default()
@@ -237,7 +237,21 @@ pub fn align(req: AlignRequest) -> AlignResponse {
         params.trim_cutoff = c;
     }
     params.build_display = req.reference.len() <= MAX_DISPLAY_REFERENCE;
-    params.variable = req.variable.iter().map(|&[from, to]| (from, to)).collect();
+    if !req.variable.is_empty() {
+        let len = seqcore::dna::normalized_len(&req.reference);
+        for (i, [from, to]) in req.variable.into_iter().enumerate() {
+            if from == to {
+                continue;
+            }
+            if from > to || to > len {
+                return Err(format!(
+                    "Variable range {} [{from}, {to}) is invalid. Expected 0 <= from < to <= {len}.",
+                    i + 1
+                ));
+            }
+            params.variable.push((from, to));
+        }
+    }
     let reads: Vec<ReadInput> = req
         .reads
         .into_iter()
@@ -308,5 +322,5 @@ pub fn align(req: AlignRequest) -> AlignResponse {
             whole_plasmid: r.whole_plasmid,
         })
         .collect();
-    AlignResponse { reads, clones }
+    Ok(AlignResponse { reads, clones })
 }

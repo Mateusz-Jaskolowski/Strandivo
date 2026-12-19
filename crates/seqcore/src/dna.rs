@@ -3,10 +3,18 @@
 
 //! Small DNA helpers.
 
+fn letters(seq: &str) -> impl Iterator<Item = u8> + '_ {
+    seq.bytes().filter(u8::is_ascii_alphabetic)
+}
+
+/// Length after normalization, for checking coordinates without copying the input.
+pub fn normalized_len(seq: &str) -> usize {
+    letters(seq).count()
+}
+
 /// Upper-cases a sequence, turns U into T and drops whitespace, digits and gap characters.
 pub fn normalize(seq: &str) -> Vec<u8> {
-    seq.bytes()
-        .filter(|b| b.is_ascii_alphabetic())
+    letters(seq)
         .map(|b| match b.to_ascii_uppercase() {
             b'U' => b'T',
             other => other,

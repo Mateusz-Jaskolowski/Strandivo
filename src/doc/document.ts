@@ -1179,6 +1179,7 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
 
   // Driven by the end-to-end tests (e2e/run.mjs) without native dialogs.
   const testHook = {
+    observeSequenceRender: (listener?: SequenceView["observeRender"]) => { seqView.observeRender = listener; },
     /** Observe delivery before any duplicate is discarded. */
     observeMenu: (listener?: (id: string) => void) => { observeMenu = listener; },
     /** Save check… without the file dialog. */

@@ -149,6 +149,8 @@ function laneAssign<T>(bars: { item: T; a: number; b: number; w: number }[]): Ba
 
 export class SequenceView {
   readonly el: HTMLElement;
+  /** Desktop test hook. Times are milliseconds of synchronous work, excluding paint. */
+  observeRender?: (layoutMs: number, totalMs: number) => void;
   private scroller: HTMLElement;
   private canvas: HTMLElement;
   private strip: HTMLElement;
@@ -260,6 +262,8 @@ export class SequenceView {
   }
 
   render() {
+    const observe = this.observeRender;
+    const start = observe ? performance.now() : 0;
     this.stale = false;
     // Options, edits and a new width change the rows' heights, so the same scroll offset
     // would land elsewhere in the sequence: keep the row at the top of the view there.
@@ -279,7 +283,9 @@ export class SequenceView {
     this.lastWidth = width;
     const avail = width - GUTTER - 12 - 32;
     this.bpr = Math.max(10, Math.floor(avail / this.chPx / 10) * 10);
+    const beforeLayout = observe ? performance.now() : 0;
     this.layout();
+    const layoutMs = observe ? performance.now() - beforeLayout : 0;
     this.canvas.style.height = `${this.offsets[this.rows.length] ?? 0}px`;
     if (anchor) {
       const i = Math.min(this.rows.length - 1, Math.floor(anchor.base / this.bpr));
@@ -291,6 +297,7 @@ export class SequenceView {
     this.renderVisible();
     this.renderSelection();
     this.placeCard();
+    observe?.(layoutMs, performance.now() - start);
   }
 
   /** The first base of the row at the top of the view, and how far down that row the view starts. */

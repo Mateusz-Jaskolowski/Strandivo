@@ -440,10 +440,17 @@ export function clipRange(d: SeqData, r: Range): SeqData {
   return deleteBases(d, r, true);
 }
 
+function editCrossesOrigin(d: SeqData, r: Range): boolean {
+  const across = r.start > r.end;
+  if (across && !d.circular) throw new RangeError("An edit cannot wrap around a linear sequence.");
+  return across;
+}
+
 function deleteBases(d: SeqData, r: Range, keepFrames: boolean): SeqData {
   const n = d.sequence.length;
+  const across = editCrossesOrigin(d, r);
   if (!n) return d;
-  if (r.start > r.end) {
+  if (across) {
     // Delete the end part first so the start part's coordinates stay valid.
     return deleteBases(deleteBases(d, { start: r.start, end: n - 1 }, keepFrames), { start: 0, end: r.end }, keepFrames);
   }
@@ -467,7 +474,7 @@ function deleteBases(d: SeqData, r: Range, keepFrames: boolean): SeqData {
  */
 export function replaceRange(d: SeqData, r: Range, bases: string, side: EdgeSide = "neither"): { data: SeqData; inserted: Range | null; caret: number } {
   const n = d.sequence.length;
-  const across = r.start > r.end;
+  const across = editCrossesOrigin(d, r);
   if (!bases || !n) {
     const data = deleteRange(d, r);
     // Across the origin, the bases before it now end the sequence.

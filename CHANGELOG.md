@@ -75,6 +75,7 @@ with Unreleased's notes and leaves them where they are.
   old tab from overwriting the reads remembered for a reopened file.
 - If alignment fails after regrouping reads, you can retry with your groups intact.
   The Reads tab shows the error and clears the previous results.
+- Design primers responds faster on sequences with many repeats.
 - When several reads come from one file, reopening a check or the original document
   now keeps your groups and read order. Reads you removed stay out.
 

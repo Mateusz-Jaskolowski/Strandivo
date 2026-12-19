@@ -64,7 +64,7 @@ export interface TranslationOptions {
   variable?: (position: number) => boolean;
 }
 
-/** The columns of these insertions and deletions. */
+/** Deletions must fit one contiguous reference span, even on a circular document. */
 export function indelColumns(indels: Difference[], L: AlignmentLayout): Set<number> {
   const out = new Set<number>();
   const n = L.columnOf.length - 1;
@@ -72,7 +72,13 @@ export function indelColumns(indels: Difference[], L: AlignmentLayout): Set<numb
     if (d.kind === "insertion") {
       const from = d.refPos > 0 ? L.columnOf[d.refPos - 1] + 1 : 0;
       for (let c = from; c < L.columnOf[d.refPos]; c++) out.add(c);
-    } else if (d.kind === "deletion") for (let i = 0; i < d.refBases.length; i++) out.add(L.columnOf[Math.min(d.refPos + i, n - 1)]);
+    } else if (d.kind === "deletion") {
+      const end = d.refPos + d.refBases.length;
+      if (!Number.isInteger(d.refPos) || d.refPos < 0 || end > n) {
+        throw new RangeError("Deletion outside the displayed reference.");
+      }
+      for (let p = d.refPos; p < end; p++) out.add(L.columnOf[p]);
+    }
   }
   return out;
 }

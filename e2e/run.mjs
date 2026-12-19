@@ -369,6 +369,101 @@ async function checkCodonGestures(s, root, label) {
   await s.click(hit(0));
 }
 
+/** Two distinct edits of 3 and 4 bases are on the stack. Record the order of key,
+ * menu and store events without assuming which route the platform uses. */
+async function checkHistoryShortcuts(s, initial) {
+  await s.exec(`${doc}
+    const events = [], steps = [];
+    const key = e => {
+      if (e.ctrlKey && /^[zy]$/i.test(e.key)) events.push("key " + e.key);
+    };
+    window.addEventListener("keydown", key, true);
+    window.__strandivo.observeMenu(id => events.push("menu " + id));
+    const unsubscribe = s.subscribe(change => {
+      if (!change.data) return;
+      steps.push(s.length);
+      events.push("length " + s.length);
+    });
+    window.__historyProbe = {
+      read: () => ({ events: events.splice(0), steps: steps.splice(0), length: s.length }),
+      close: () => {
+        window.removeEventListener("keydown", key, true);
+        window.__strandivo.observeMenu();
+        unsubscribe();
+      }
+    };
+  `);
+  const read = () => s.exec("return window.__historyProbe.read()");
+  const expectSteps = async (name, expected) => {
+    const result = await read();
+    check(name, JSON.stringify(result.steps) === JSON.stringify(expected) && result.length === expected.at(-1), result.events.join(" → "));
+  };
+  try {
+    const first = initial + 3, both = initial + 7;
+    for (const [keys, name, steps] of [
+      ["z", "Ctrl+Z undoes one insertion", [first]],
+      ["z", "A second Ctrl+Z restores the original length", [initial]],
+      ["y", "Ctrl+Y redoes one insertion", [first]],
+      ["y", "A second Ctrl+Y restores both insertions", [both]],
+      ["zz", "Two rapid Undo presses take two steps", [first, initial]],
+      ["yy", "Two rapid Redo presses take two steps", [first, both]]
+    ]) {
+      await s.press(keys, [CTRL]);
+      // Let a second delivery through the native menu arrive before reading the steps.
+      await sleep(550);
+      await expectSteps(name, steps);
+    }
+
+    // WebDriver cannot click the native menu. Use its normal command route without a key.
+    await s.exec("for (const id of ['undo', 'redo', 'undo']) window.__strandivo.menu(id);");
+    await expectSteps("Menu commands without keys each take one step", [first, both, first]);
+
+    // WebDriver can deliver Ctrl+Z without undoing the typed character in WebKitGTK.
+    // Compare identical inputs. Only the control stops the key before the window's
+    // shortcut handler, leaving the webview's default action available in both.
+    const fieldUndo = async isolated => {
+      await s.exec(`
+        const isolated = arguments[0];
+        const probe = window.__historyProbe;
+        const field = document.createElement("input");
+        probe.field = field;
+        probe.undoKey = null;
+        field.addEventListener("keydown", e => {
+          if (!e.ctrlKey || e.key.toLowerCase() !== "z") return;
+          probe.undoKey = e;
+          if (isolated) e.stopPropagation();
+        });
+        document.body.append(field);
+        field.focus();
+      `, isolated);
+      await s.press("x");
+      const typed = await s.exec("return window.__historyProbe.field.value");
+      await s.press("z", [CTRL]);
+      await sleep(550);
+      const result = await s.exec(`
+        const { field, undoKey, read } = window.__historyProbe;
+        const after = field.value;
+        const delivered = document.activeElement === field && undoKey !== null && !undoKey.defaultPrevented;
+        field.remove();
+        return { after, delivered, ...read() };
+      `);
+      return { typed, ...result };
+    };
+    const control = await fieldUndo(true);
+    const routed = await fieldUndo(false);
+    check("Ctrl+Z in a text field keeps the webview's behavior and leaves document history alone",
+      [control, routed].every(r => r.typed === "x" && r.delivered && !r.steps.length && r.length === first)
+        && routed.after === control.after, JSON.stringify({ control, routed }));
+  } finally {
+    await s.exec(`
+      window.__historyProbe.field?.remove();
+      window.__historyProbe.close();
+      delete window.__historyProbe;
+      document.querySelector(".sv-clipboard").focus();
+    `);
+  }
+}
+
 async function main() {
   const driver = await startDriver();
   const s = await Session.start([data("e2e", "pUC19-annotated.gb")]);
@@ -609,16 +704,7 @@ async function main() {
     await sleep(300);
     const typed = await state();
     check("Enter inserts them", typed.len === n0 + 7 && typed.dirty, `${n0} → ${typed.len} bp`);
-    await s.press("z", [CTRL]);
-    await sleep(400);
-    const undone = (await state()).len;
-    check("Ctrl+Z undoes one insertion", undone === n0 + 3, `${typed.len} → ${undone} bp`);
-    await s.press("z", [CTRL]);
-    await sleep(400);
-    await s.press("y", [CTRL]);
-    await sleep(400);
-    const redone = (await state()).len;
-    check("Ctrl+Y redoes it", redone === n0 + 3, `${undone} → ${n0} → ${redone} bp`);
+    await checkHistoryShortcuts(s, n0);
     // --- Typing over selected bases: a card asks first, and nothing changes until Replace ---
     const over = await s.exec(`${doc} const f = s.data.features.find(x => x.name === 'AmpR');
       const at = Math.floor((f.start + f.end) / 2);

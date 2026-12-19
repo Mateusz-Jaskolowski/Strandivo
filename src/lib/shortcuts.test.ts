@@ -37,6 +37,14 @@ test("every key in the menu is handled by the page outside macOS", () => {
   }
 });
 
+test("Undo and Redo never also go through the page's Windows menu forwarding", () => {
+  for (const [accel, id] of [["CmdOrCtrl+Z", "undo"], ["CmdOrCtrl+Y", "redo"], ["CmdOrCtrl+Shift+Z", "redo"]]) {
+    const key = press(accel);
+    assert.equal(documentShortcut(key, { mac: false, browser: false }), id);
+    assert.equal(menuShortcut(key), null);
+  }
+});
+
 test("an open file's own keys, on a Mac and elsewhere", () => {
   const app = { mac: false, browser: false };
   const macApp = { mac: true, browser: false };

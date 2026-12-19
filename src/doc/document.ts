@@ -1165,7 +1165,9 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
     }
     if (id) lastShortcut = { id, at: performance.now(), handled: e.defaultPrevented };
   };
+  let observeMenu: ((id: string) => void) | undefined;
   const fromMenu = (id: string) => {
+    observeMenu?.(id);
     const k = lastShortcut;
     if (k && k.id === id && performance.now() - k.at < 500) {
       lastShortcut = null;
@@ -1177,6 +1179,8 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
 
   // Driven by the end-to-end tests (e2e/run.mjs) without native dialogs.
   const testHook = {
+    /** Observe delivery before any duplicate is discarded. */
+    observeMenu: (listener?: (id: string) => void) => { observeMenu = listener; },
     /** Save check… without the file dialog. */
     saveCheck: (target: string) => saveCheck(target),
     addReadPaths: async (paths: string[]) => {

@@ -16,7 +16,7 @@ import { proteinRegionTargets, regionSpans, regionsOf, withRegions } from "../li
 import { openProteinRegionDialog, openProteinRegionFromSelection } from "../views/proteinRegionDialog.ts";
 import { openFoldDialog, openFoldFromFeature } from "../views/foldRegionsDialog.ts";
 import { deleteSelected, selectedBases } from "../lib/selection.ts";
-import { deleteAtOnce } from "../lib/deletion.ts";
+import { deleteAtOnce, deletedAnnotation } from "../lib/deletion.ts";
 import { cutSites, orfFeature, orfs, protein } from "./analysis.ts";
 import type { DocContext, Tab } from "./context.ts";
 import type { Focus } from "./store.ts";
@@ -261,13 +261,13 @@ function run(host: ContextMenuHost, chosen: MenuItem, target: MenuTarget, onMap:
     case "delete-feature":
       if (feature) {
         store.apply({ ...d, features: d.features.filter(f => f.id !== feature.id) }, "Delete feature", { range: { start: feature.start, end: feature.end } });
-        ctx.noteEdit(`Deleted ${feature.name} (sequence bases kept).`);
+        ctx.noteEdit(deletedAnnotation("feature", feature.name));
       }
       return;
     case "delete-primer":
       if (primer) {
         store.apply({ ...d, primers: d.primers.filter(p => p.id !== primer.id) }, "Delete primer", { range: { start: primer.start, end: primer.end } });
-        ctx.noteEdit(`Deleted ${primer.name}.`);
+        ctx.noteEdit(deletedAnnotation("primer", primer.name));
       }
       return;
     case "select-all":

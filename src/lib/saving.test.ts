@@ -133,6 +133,42 @@ test("SnapGene features in several parts keep every part, but not their gaps", a
   assert.deepEqual(again.data.features.find(f => f.name === "SEC13")!.locations, sec13.locations);
 });
 
+test("SnapGene gaps belong to their own feature even when spans and segment counts match", async () => {
+  // A minimal .dna file. The names sort in the opposite order to the XML.
+  const block = (type: number, content: string) => {
+    const payload = Buffer.from(content);
+    const header = Buffer.alloc(5);
+    header[0] = type;
+    header.writeUInt32BE(payload.length, 1);
+    return Buffer.concat([header, payload]);
+  };
+  const bytes = Buffer.concat([
+    block(9, "SnapGene\x00\x01\x00\x0e\x00\x10"),
+    block(0, "\x00" + "N".repeat(12)),
+    block(10, `<Features>
+      <Feature name="Split" type="misc_feature" directionality="2">
+        <Segment range="2-4" type="standard"/>
+        <Segment range="5-7" type="gap"/>
+        <Segment range="8-10" type="standard"/>
+      </Feature>
+      <Feature name="Continuous" type="misc_feature" directionality="1">
+        <Segment range="2-4" type="standard"/>
+        <Segment range="5-7" type="standard"/>
+        <Segment range="8-10" type="standard"/>
+      </Feature>
+    </Features>`)
+  ]);
+  const parsed = await parseSequenceFile(bytes, "same-span.dna");
+  const doc = fromParsed(parsed.sequences[0]);
+  for (const { data } of [doc, await reopen(save(doc))]) {
+    const parts = data.features.map(f => [f.name, f.strand, f.locations?.map(p => [p.start, p.end])]);
+    assert.deepEqual(parts, [
+      ["Split", -1, [[1, 3], [7, 9]]],
+      ["Continuous", 1, [[1, 3], [4, 6], [7, 9]]]
+    ]);
+  }
+});
+
 test("a feature's colour is saved, and so is going back to the default one", async () => {
   const doc = await open("testdata/snapgene/pIB2-SEC13-mEGFP.dna");
   const recolour = (color: string | undefined) => ({ ...doc.data, features: doc.data.features.map(f => (f.name === "mEGFP" ? { ...f, color } : f)) });

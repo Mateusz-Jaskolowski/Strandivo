@@ -653,6 +653,9 @@ when it reads files there; the ones in `docs/agents/` are read when the task nee
 - **SnapGene files** need fixing up after the generic parser (`src/doc/fileio.ts` with
   `src/lib/snapgene.ts`): it skips primers (whose binding sites, unlike features, are
   0-based), and it keeps a feature's `type="gap"` segments (introns) as parts of it.
+  The gap flags follow the file's feature and segment order. When upgrading the parser,
+  compare imported parts with the original XML. Two features can have the same span
+  and segment coordinates but different gaps (`src/lib/saving.test.ts`).
 - **GenBank qualifier values** are put right after the generic parser and written by us
   (`src/lib/genbankQualifiers.ts`, called from `src/doc/fileio.ts`): it cut a value at its
   first quote, joined wrapped lines with no space, and wrote values wrapped mid-word with

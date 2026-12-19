@@ -43,70 +43,70 @@ pub struct Trace {
     pub traces: [Vec<i16>; 4],
 }
 
-struct Entry {
+struct Entry<'a> {
     name: [u8; 4],
     number: i32,
-    data_size: usize,
-    /// Absolute offset of the data, or of the entry's own offset field when the data
-    /// is 4 bytes or smaller (it is then stored inline).
-    data_start: usize,
+    data: &'a [u8],
 }
 
-fn be_u16(d: &[u8], at: usize) -> Result<u16, AbifError> {
-    d.get(at..at + 2)
-        .map(|s| u16::from_be_bytes([s[0], s[1]]))
+fn span(d: &[u8], start: usize, len: usize) -> Result<&[u8], AbifError> {
+    d.get(start..)
+        .and_then(|tail| tail.get(..len))
         .ok_or(AbifError::Truncated)
 }
 
 fn be_i32(d: &[u8], at: usize) -> Result<i32, AbifError> {
-    d.get(at..at + 4)
-        .map(|s| i32::from_be_bytes([s[0], s[1], s[2], s[3]]))
-        .ok_or(AbifError::Truncated)
+    let b = span(d, at, 4)?;
+    Ok(i32::from_be_bytes([b[0], b[1], b[2], b[3]]))
 }
 
-fn read_entries(d: &[u8]) -> Result<Vec<Entry>, AbifError> {
-    if d.len() < 34 || &d[0..4] != b"ABIF" {
+fn size_or_offset(d: &[u8], at: usize) -> Result<usize, AbifError> {
+    usize::try_from(be_i32(d, at)?).map_err(|_| AbifError::Truncated)
+}
+
+fn read_entries(d: &[u8]) -> Result<Vec<Entry<'_>>, AbifError> {
+    const ENTRY_SIZE: usize = 28;
+    const HEADER_SIZE: usize = 6 + ENTRY_SIZE;
+    if d.len() < HEADER_SIZE || &d[..4] != b"ABIF" {
         return Err(AbifError::NotAbif);
     }
-    // Root directory entry starts at byte 6.
-    let num_elements = be_i32(d, 6 + 12)?.max(0) as usize;
-    let dir_offset = be_i32(d, 6 + 20)?.max(0) as usize;
-    let mut out = Vec::with_capacity(num_elements);
-    for i in 0..num_elements {
-        let at = dir_offset + i * 28;
-        let name_slice = d.get(at..at + 4).ok_or(AbifError::Truncated)?;
-        let name = [name_slice[0], name_slice[1], name_slice[2], name_slice[3]];
-        let number = be_i32(d, at + 4)?;
-        let data_size = be_i32(d, at + 16)?.max(0) as usize;
-        let data_start = if data_size <= 4 {
-            at + 20
+    // Check the whole directory before reserving space based on the file's count.
+    let count = size_or_offset(d, 6 + 12)?;
+    let offset = size_or_offset(d, 6 + 20)?;
+    if count > 0 && offset < HEADER_SIZE {
+        return Err(AbifError::Truncated);
+    }
+    let len = count.checked_mul(ENTRY_SIZE).ok_or(AbifError::Truncated)?;
+    let directory = span(d, offset, len)?;
+    let mut out = Vec::with_capacity(count);
+    for entry in directory.chunks_exact(ENTRY_SIZE) {
+        let size = size_or_offset(entry, 16)?;
+        // Up to four bytes live in the offset field itself.
+        let data = if size <= 4 {
+            span(entry, 20, size)?
         } else {
-            be_i32(d, at + 20)?.max(0) as usize
+            span(d, size_or_offset(entry, 20)?, size)?
         };
         out.push(Entry {
-            name,
-            number,
-            data_size,
-            data_start,
+            name: [entry[0], entry[1], entry[2], entry[3]],
+            number: be_i32(entry, 4)?,
+            data,
         });
     }
     Ok(out)
 }
 
-fn find<'a>(entries: &'a [Entry], name: &[u8; 4], number: i32) -> Option<&'a Entry> {
-    entries.iter().find(|e| &e.name == name && e.number == number)
+fn find<'a>(entries: &[Entry<'a>], name: &[u8; 4], number: i32) -> Option<&'a [u8]> {
+    entries
+        .iter()
+        .find(|e| &e.name == name && e.number == number)
+        .map(|e| e.data)
 }
 
-fn bytes<'a>(d: &'a [u8], e: &Entry) -> Result<&'a [u8], AbifError> {
-    d.get(e.data_start..e.data_start + e.data_size)
-        .ok_or(AbifError::Truncated)
-}
-
-fn shorts(d: &[u8], e: &Entry) -> Result<Vec<i16>, AbifError> {
-    let b = bytes(d, e)?;
-    Ok(b.chunks_exact(2)
+fn shorts(b: &[u8]) -> Vec<i16> {
+    b.chunks_exact(2)
         .map(|c| i16::from_be_bytes([c[0], c[1]]))
-        .collect())
+        .collect()
 }
 
 /// Rough per-base quality from the traces, for files that carry no quality scores.
@@ -159,14 +159,11 @@ pub fn parse(d: &[u8]) -> Result<Trace, AbifError> {
     let pbas = find(&entries, b"PBAS", 2)
         .or_else(|| find(&entries, b"PBAS", 1))
         .ok_or(AbifError::Missing("base calls"))?;
-    let bases: Vec<u8> = bytes(d, pbas)?
-        .iter()
-        .map(|b| b.to_ascii_uppercase())
-        .collect();
+    let bases: Vec<u8> = pbas.iter().map(|b| b.to_ascii_uppercase()).collect();
 
     let qualities = match find(&entries, b"PCON", 2).or_else(|| find(&entries, b"PCON", 1)) {
         Some(e) => {
-            let q: Vec<u8> = bytes(d, e)?.to_vec();
+            let q: Vec<u8> = e.to_vec();
             // Some files store only 0/1 placeholders; treat those as "no qualities".
             if q.len() == bases.len() && q.iter().any(|&v| v > 1) {
                 q
@@ -178,13 +175,13 @@ pub fn parse(d: &[u8]) -> Result<Trace, AbifError> {
     };
 
     let peak_positions = match find(&entries, b"PLOC", 2).or_else(|| find(&entries, b"PLOC", 1)) {
-        Some(e) => shorts(d, e)?.into_iter().map(|v| v as u16).collect(),
+        Some(e) => shorts(e).into_iter().map(|v| v as u16).collect(),
         None => Vec::new(),
     };
 
     // Channel order, e.g. "GATC" means DATA9 is G, DATA10 is A, ...
     let order: Vec<u8> = match find(&entries, b"FWO_", 1) {
-        Some(e) => bytes(d, e)?.to_vec(),
+        Some(e) => e.to_vec(),
         None => b"GATC".to_vec(),
     };
     let mut traces: [Vec<i16>; 4] = Default::default();
@@ -197,19 +194,17 @@ pub fn parse(d: &[u8]) -> Result<Trace, AbifError> {
             _ => continue,
         };
         if let Some(e) = find(&entries, b"DATA", 9 + i as i32) {
-            traces[slot] = shorts(d, e)?;
+            traces[slot] = shorts(e);
         }
     }
 
-    let sample_name = find(&entries, b"SMPL", 1).and_then(|e| {
-        let b = bytes(d, e).ok()?;
+    let sample_name = find(&entries, b"SMPL", 1).and_then(|b| {
         // Pascal string: first byte is the length.
         let len = *b.first()? as usize;
         let s = b.get(1..1 + len)?;
         Some(String::from_utf8_lossy(s).trim().to_string())
     });
 
-    let _ = be_u16; // kept for future use (e.g. reading version)
     Ok(Trace {
         sample_name,
         bases,
@@ -217,4 +212,51 @@ pub fn parse(d: &[u8]) -> Result<Trace, AbifError> {
         peak_positions,
         traces,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn directory(count: i32, offset: i32) -> Vec<u8> {
+        let mut d = vec![0; 34 + 28];
+        d[..4].copy_from_slice(b"ABIF");
+        d[18..22].copy_from_slice(&count.to_be_bytes());
+        d[26..30].copy_from_slice(&offset.to_be_bytes());
+        d
+    }
+
+    #[test]
+    fn directory_must_fit_whole_entries() {
+        let d = directory(1, 34);
+        assert_eq!(read_entries(&d).unwrap().len(), 1);
+        assert!(matches!(read_entries(&d[..61]), Err(AbifError::Truncated)));
+        for (count, offset) in [(-1, 34), (1, -1), (1, 33), (1, 63), (2, 34), (i32::MAX, 34)] {
+            assert!(matches!(
+                read_entries(&directory(count, offset)),
+                Err(AbifError::Truncated)
+            ));
+        }
+    }
+
+    #[test]
+    fn payload_must_fit_at_its_declared_offset() {
+        let mut d = directory(1, 34);
+        d[50..54].copy_from_slice(&4_i32.to_be_bytes());
+        d[54..58].copy_from_slice(&[255; 4]);
+        let entries = read_entries(&d).unwrap();
+        assert_eq!(entries[0].data, &[255; 4]);
+
+        d[50..54].copy_from_slice(&5_i32.to_be_bytes());
+        assert!(matches!(read_entries(&d), Err(AbifError::Truncated)));
+        d[54..58].copy_from_slice(&62_i32.to_be_bytes());
+        d.extend_from_slice(b"12345");
+        let entries = read_entries(&d).unwrap();
+        assert_eq!(entries[0].data, b"12345");
+        d.pop();
+        assert!(matches!(read_entries(&d), Err(AbifError::Truncated)));
+        d[54..58].copy_from_slice(&34_i32.to_be_bytes());
+        d[50..54].copy_from_slice(&(-1_i32).to_be_bytes());
+        assert!(matches!(read_entries(&d), Err(AbifError::Truncated)));
+    }
 }

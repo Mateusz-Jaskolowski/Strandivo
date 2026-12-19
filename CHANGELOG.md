@@ -49,6 +49,8 @@ with Unreleased's notes and leaves them where they are.
   in the product length.
 - Home retries files it couldn’t read the next time it refreshes. If a folder is
   unavailable, its last file list stays visible and is marked as cached.
+- On desktop, saving a document or image leaves files from earlier save attempts
+  untouched. If writing or syncing the new file fails, the previous version stays in place.
 - Saving a PDF skips temporary files left by an interrupted export. If another app
   has the PDF open, Windows users now see what to try before the system error.
 - When Strandivo opens a file with warnings, you can review them in its tab,

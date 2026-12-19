@@ -1728,11 +1728,14 @@ async function main() {
 
     // --- save, then reopen the file in a new tab ---
     const savedPath = path.join(mkdtempSync(path.join(tmpdir(), "strandivo-e2e-")), "edited.gb");
+    const previousAttempt = path.join(path.dirname(savedPath), ".edited.gb.saving");
+    writeFileSync(previousAttempt, "previous attempt", { flag: "wx" });
     const saveResult = await s.execAsync(
       "const done = arguments[arguments.length - 1]; window.__strandivo.saveAs(arguments[0]).then(() => done('ok'), e => done(String(e)));",
       savedPath
     );
     check("Saving writes the file", saveResult === "ok", saveResult);
+    check("Save leaves a previous attempt beside the file intact", existsSync(previousAttempt) && readFileSync(previousAttempt, "utf8") === "previous attempt");
     check("Saving clears the edited mark", (await s.exec("return window.__strandivo.isDirty()")) === false);
     // Outside macOS the page passes a menu item's key on to the shell, as Windows' menu never
     // hears it (#32); here GTK's may hear it too, and the shell still saves once.

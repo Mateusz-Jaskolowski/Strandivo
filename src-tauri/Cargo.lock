@@ -3532,6 +3532,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "tempfile",
  "webkit2gtk",
  "webview2-com",
  "windows-core",

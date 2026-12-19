@@ -711,19 +711,27 @@ fn percent_decode(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// Writes via a temporary file so a crash mid-save never leaves a half-written file.
+/// A write or sync error must leave the previous document in place.
 fn write_atomically(path: &str, contents: &[u8]) -> Result<(), String> {
-    let target = PathBuf::from(path);
-    let file_name = target
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "file".into());
-    let tmp = target.with_file_name(format!(".{file_name}.saving"));
-    std::fs::write(&tmp, contents).map_err(|e| format!("Could not write {path}: {e}"))?;
-    std::fs::rename(&tmp, &target).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("Could not save {path}: {e}")
-    })
+    use std::io::Write;
+    replace_after_write(path, |file| file.write_all(contents))
+}
+
+fn replace_after_write(path: &str, write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>) -> Result<(), String> {
+    let target = Path::new(path);
+    let folder = target.parent().ok_or("The destination needs a file name.")?;
+    // Reserve a fresh name in the destination folder with the usual file permissions.
+    // Dropping it on error cleans up only this save, even if another save is in progress.
+    let mut tmp = tempfile::Builder::new()
+        .prefix(".strandivo-")
+        .suffix(".saving")
+        .make_in(folder, |p| std::fs::File::create_new(p))
+        .map_err(|e| format!("Could not write {path}: {e}"))?;
+    write(tmp.as_file_mut())
+        .and_then(|()| tmp.as_file().sync_all())
+        .map_err(|e| format!("Could not write {path}: {e}"))?;
+    // Close the file before replacing the destination, including on Windows.
+    tmp.into_temp_path().persist(target).map_err(|e| format!("Could not save {path}: {}", e.error))
 }
 
 #[tauri::command]
@@ -938,6 +946,60 @@ mod tests {
         assert!(files.is_empty());
         std::fs::remove_dir(&dir).unwrap();
         assert!(collect_sequence_files(&dir, 0, &mut files).is_err());
+    }
+
+    #[test]
+    fn a_save_leaves_existing_staging_files_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("edited.gb");
+        let other = dir.path().join(".edited.gb.saving");
+        std::fs::write(&path, "old").unwrap();
+        std::fs::write(&other, "previous attempt").unwrap();
+        write_atomically(path.to_str().unwrap(), b"new").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        assert_eq!(std::fs::read(&other).unwrap(), b"previous attempt");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_failed_save_preserves_the_destination_and_cleans_up_its_own_file() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("edited.gb");
+        std::fs::write(&path, "original").unwrap();
+        let result = replace_after_write(path.to_str().unwrap(), |file| {
+            file.write_all(b"partial")?;
+            assert_eq!(std::fs::read(&path)?, b"original");
+            Err(std::io::Error::other("simulated disk error"))
+        });
+        assert!(result.unwrap_err().contains("simulated disk error"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+
+        // A successful write can still fail at the final rename.
+        let blocked = dir.path().join("folder");
+        std::fs::create_dir(&blocked).unwrap();
+        assert!(write_atomically(blocked.to_str().unwrap(), b"new").is_err());
+        assert!(blocked.is_dir());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn overlapping_saves_do_not_share_a_temporary_file() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("edited.gb");
+        let name = path.to_str().unwrap();
+        replace_after_write(name, |file| {
+            file.write_all(b"first")?;
+            write_atomically(name, b"second").unwrap();
+            file.write_all(b" finished")?;
+            assert_eq!(std::fs::read(&path)?, b"second");
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"first finished");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]

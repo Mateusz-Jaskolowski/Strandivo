@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import {
   basesFromText,
   basesIn,
+  clipRange,
   deleteRange,
   featureGaps,
   longestFeatureBand,
@@ -66,6 +67,23 @@ test("inserting bases shifts and stretches annotations", () => {
   assert.deepEqual(by.after, [12, 14]);
   // Inserting right at a feature's start moves it rather than stretching it.
   assert.deepEqual(insertBases(d, 10, "T").features.find(f => f.id === "after")!.start, 11);
+});
+
+test("only circular edits can wrap from the end to the start", () => {
+  const linear = doc("0123456789", [], false);
+  const r = { start: 8, end: 1 };
+  assert.throws(() => deleteRange(linear, r), RangeError);
+  assert.throws(() => clipRange(linear, r), RangeError);
+  for (const bases of ["", "X", "ABCD"]) {
+    assert.throws(() => replaceRange(linear, r, bases), RangeError);
+  }
+  assert.equal(deleteRange(linear, { start: 8, end: 8 }).sequence, "012345679");
+
+  const circle = { ...linear, circular: true };
+  assert.equal(deleteRange(circle, r).sequence, "234567");
+  assert.equal(clipRange(circle, r).sequence, "234567");
+  assert.equal(replaceRange(circle, r, "X").data.sequence, "234567X");
+  assert.equal(replaceRange(circle, r, "ABCD").data.sequence, "CD234567AB");
 });
 
 test("deleting bases trims, shifts or removes annotations", () => {

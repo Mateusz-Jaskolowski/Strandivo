@@ -105,7 +105,9 @@ when it reads files there; the ones in `docs/agents/` are read when the task nee
   crossed the origin before Make linear, or a file's `join(301..366,1..4)`, has
   `start > end` while its `locations` are ordered and in range. Its parts are what it
   covers: don't put its coordinates in order, which would make it a different feature, and
-  write one, in a file or in code, as ordered parts in the order it reads.
+  write one, in a file or in code, as ordered parts in the order it reads. On a linear
+  sequence, edit the parts separately. Passing an inverted range to delete, clip or
+  replace bases throws a `RangeError`.
 - **Edits** go through `store.apply(next, label, selection?, key?)` with a new `SeqData`;
   never change `store.data` or arrays it holds in place. Steps with the same `key` within
   1.5 s merge into one undo step (typing a note, dragging a primer's or region's end).

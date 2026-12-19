@@ -312,14 +312,24 @@ const MIN_ARM = 10;
  * million, so a real tail stays a tail.
  */
 export function findBindingSites(primer: string, template: string, circular: boolean, minAnneal = 15): BindingSite[] {
+  const sites: BindingSite[] = [];
+  scanBindingSites(primer, template, circular, minAnneal, sites);
+  return sites;
+}
+
+/** Use the same search for counts and reports. Only build details when requested. */
+export function countBindingSites(primer: string, template: string, circular: boolean, minAnneal = 15): number {
+  return scanBindingSites(primer, template, circular, minAnneal);
+}
+
+function scanBindingSites(primer: string, template: string, circular: boolean, minAnneal: number, sites?: BindingSite[]): number {
   const p = primer.toUpperCase().replace(/[^ACGT]/g, "");
   const t = template.toUpperCase();
   const n = t.length;
-  if (p.length < Math.min(minAnneal, 8) || !n) return [];
+  if (p.length < Math.min(minAnneal, 8) || !n) return 0;
   const k = Math.min(minAnneal, p.length);
   const seed = p.slice(-k);
   const text = circular ? t + t.slice(0, p.length) : t;
-  const sites: BindingSite[] = [];
   const seen = new Set<string>();
   // Primer bases counted from the 3′ end (0 = the 3′ base).
   const pAt = (q: number) => p[p.length - 1 - q];
@@ -380,13 +390,14 @@ export function findBindingSites(primer: string, template: string, circular: boo
       const key = `${strand}:${start}:${end}`;
       if (seen.has(key)) continue;
       seen.add(key);
+      if (!sites) continue;
       const a = alignPrimer({ start, end, strand, bases: p }, t);
       sites.push({ start, end, strand, length: a.binding.length, mismatches: a.substitutions, insertions: a.insertions, deletions: a.deletions, tm: bindingTm(a) });
     }
   };
   scan(seed, 1);
   scan(reverseComplement(seed), -1);
-  return sites;
+  return seen.size;
 }
 
 /**

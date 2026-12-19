@@ -4,7 +4,7 @@
 // Designing a PCR primer pair to amplify a region, optionally with 5′ additions such as
 // restriction sites.
 
-import { DIMER_BASES, findBindingSites, gcContent, meltingTemp, hasGoodClamp, threePrimeComplementarity } from "./primers.ts";
+import { DIMER_BASES, countBindingSites, gcContent, meltingTemp, hasGoodClamp, threePrimeComplementarity } from "./primers.ts";
 import { reverseComplement } from "./seqdata.ts";
 
 export interface DesignOptions {
@@ -159,7 +159,7 @@ function candidates(seq: string, circular: boolean, at: number, o: DesignOptions
   const scanned = rough
     .sort((a, b) => alone(a) - alone(b))
     .slice(0, move ? KEEP_SCANNED : rough.length)
-    .map(c => ({ ...c, sites: findBindingSites(c.binding, seq, circular).length }));
+    .map(c => ({ ...c, sites: countBindingSites(c.binding, seq, circular) }));
   const own = (c: Candidate) => alone(c) + Math.max(0, c.sites - 1) * MISPRIMING_PENALTY;
   // More places to pair from once the ends may move; the same five as ever when they can't.
   return scanned.sort((a, b) => own(a) - own(b)).slice(0, move ? 8 : 5);

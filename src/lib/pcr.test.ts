@@ -10,7 +10,7 @@ import { COMMON_SEQUENCING_PRIMERS, formatPrimerList, libraryHits, newEntries, p
 import { allProducts, pcrProduct, productDocument, type PlacedPrimer } from "./pcr.ts";
 import { DEFAULT_DESIGN, designPairs, joinTail } from "./design.ts";
 import { codingPositions } from "./genetics.ts";
-import { gcContent, meltingTemp } from "./primers.ts";
+import { countBindingSites, findBindingSites, gcContent, meltingTemp } from "./primers.ts";
 import { basesIn, reverseComplement, type Range, type SeqData, type SeqFeature } from "./seqdata.ts";
 
 const puc19 = (): string => {
@@ -109,6 +109,30 @@ test("the product becomes a document with the features inside it", () => {
   assert.equal(basesIn(doc.sequence, byId.inside), basesIn(seq, { start: 2650, end: 20 }));
   // A feature that runs past the product's end is cut where the product ends.
   assert.equal(byId.across.end, doc.sequence.length - 1);
+});
+
+test("design counts agree with full reports, including repeats and both directions at one location", () => {
+  const repeat = "ACGT".repeat(40);
+  const seq = puc19();
+  const across = seq.slice(-9) + seq.slice(0, 12);
+  for (const [query, text] of [
+    ["", seq], [across, ""], [across, seq], [reverseComplement(across), seq],
+    [repeat.slice(0, 20), repeat], [seq.slice(25, 48).toLowerCase(), seq],
+    [seq.slice(50, 65) + "N" + seq.slice(66, 84), seq]
+  ]) {
+    for (const circular of [false, true]) {
+      assert.equal(countBindingSites(query, text, circular), findBindingSites(query, text, circular).length);
+    }
+  }
+  const pairs = designPairs(repeat, false, 0, repeat.length - 1);
+  assert.ok(pairs.length);
+  for (const { forward, reverse } of pairs) {
+    for (const p of [forward, reverse]) {
+      const sites = findBindingSites(p.bases, repeat, false);
+      assert.ok(sites.length > 1);
+      assert.equal(p.sites, sites.length);
+    }
+  }
 });
 
 test("designed pairs: matched Tms, and restriction sites that reuse template bases", () => {

@@ -665,6 +665,9 @@ when it reads files there; the ones in `docs/agents/` are read when the task nee
   writer never fills a wrapped line to the 79th column; keep it that way.
 - **Saving** must not lose anything: `src/lib/saving.test.ts` saves and reopens every file
   in `testdata/`, also after edits. Add a file there when you meet one that breaks.
+  Desktop documents and images get a fresh temporary file beside the destination for
+  every write. Sync and close it before replacement. Never reuse an existing temporary
+  file, even one that looks like a previous attempt.
 - **HTTPS in the shell**: reqwest is built without a TLS provider (the updater's
   `rustls-no-provider`) and panics building a client until one is installed, and release
   builds abort on a panic. `install_tls_provider` in `src-tauri/src/lib.rs` runs first in

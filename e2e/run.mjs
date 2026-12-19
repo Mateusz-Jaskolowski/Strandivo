@@ -1814,6 +1814,15 @@ async function main() {
     await s.click("[aria-label='Remove insert 2']");
     await s.waitFor(productEnabled, 5000);
     const clone = await s.exec("const t = document.querySelector('.sv-dialog .sv-clone-result-head')?.textContent || ''; return { text: t, size: Number(t.match(/([\\d,]+) bp/)?.[1].replace(/,/g, '')) };");
+    const legend = await s.exec(`
+      const pieces = document.querySelector(".sv-dialog .sv-clone-pieces");
+      const lengths = Array.from(pieces.querySelectorAll(".sv-clone-swatch"), el =>
+        Number(el.parentElement.textContent.match(/· ([\\d,]+) bp/)?.[1].replace(/,/g, "")));
+      return { lengths, note: pieces.querySelector(".sv-dim")?.textContent };
+    `);
+    const shared = legend.lengths.reduce((sum, length) => sum + length, 0) - clone.size;
+    check("Piece lengths explain both shared joins in the product total", shared === 40 &&
+      legend.note === `Piece lengths include ${shared} bp of overlap, counted once in the product.`, JSON.stringify(legend));
     await s.shot("08-cloning");
     await s.click("//*[contains(@class,'sv-dialog-foot')]//button[contains(., 'Open product')]", "xpath");
     check("The product opens in a new, unsaved tab", await s.waitFor("window.__strandivo.tabs().length === 3 && window.__strandivo.activeTab() === 2 && window.__strandivo.isDirty()", 10000));

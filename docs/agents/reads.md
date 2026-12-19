@@ -93,6 +93,9 @@ and CI checks that they exist.
   indel only
   counts if the clone is confident of it (`cloneCalls` in `src/views/readsView.ts`); others
   leave the frame alone and get a tick, so one miscalled base doesn't redo the row.
+  The consensus reports deletions in separate runs on either side of the origin.
+  `indelColumns` rejects a run outside the reference. The final entry of `columnOf`
+  marks the end of the row and cannot stand for a deleted base.
 - **Double peaks** (`src/lib/mixes.ts`): each read keeps the second peak's share of the
   first at every base (`peakRatios`, worked out once when it is added). A clone is mixed
   when a variable region, or a change, has double peaks after clean bases; calls where

@@ -124,6 +124,19 @@ test("uncertain inserted bases are left out", () => {
   assert.deepEqual(r.uncertain, [19]);
 });
 
+test("deletion columns must fit the reference, even when the display has extra columns", () => {
+  const { layout } = track("ABC-DE", "ABCXDE");
+  const deletion = (refPos: number, refBases: string): Difference => ({
+    kind: "deletion", refPos, refBases, readBases: "", readPos: 0, quality: 40, confident: true
+  });
+  assert.deepEqual([...indelColumns([deletion(2, "CDE")], layout)], [2, 4, 5]);
+  assert.throws(() => indelColumns([deletion(4, "EFG")], layout), RangeError);
+  assert.throws(() => indelColumns([deletion(4, "EF")], layout), RangeError);
+  for (const pos of [-1, 0.5, NaN, 5]) {
+    assert.throws(() => indelColumns([deletion(pos, "A")], layout), RangeError);
+  }
+});
+
 test("a confident in-frame deletion reads across it", () => {
   const gapped = `${REF.slice(0, 18)}---${REF.slice(21)}`; // no TGG
   const t = track(REF, gapped);

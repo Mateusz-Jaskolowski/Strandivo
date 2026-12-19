@@ -480,11 +480,33 @@ test("Select All turns annotations across the origin just like reversing the who
 
 test("moving the ends of a feature in parts moves its first and last part", () => {
   const f: SeqFeature = { ...feat("g", 10, 50), locations: [{ start: 10, end: 20 }, { start: 30, end: 40 }, { start: 45, end: 50 }] };
-  assert.deepEqual(withSpan(f, 5, 50).locations, [{ start: 5, end: 20 }, { start: 30, end: 40 }, { start: 45, end: 50 }]);
-  assert.deepEqual(withSpan(f, 15, 42).locations, [{ start: 15, end: 20 }, { start: 30, end: 42 }]);
+  assert.deepEqual(withSpan(f, 5, 50)?.locations, [{ start: 5, end: 20 }, { start: 30, end: 40 }, { start: 45, end: 50 }]);
+  assert.deepEqual(withSpan(f, 15, 42)?.locations, [{ start: 15, end: 20 }, { start: 30, end: 42 }]);
   // Trimmed down to one part: one piece.
-  assert.equal(withSpan(f, 31, 39).locations, undefined);
-  assert.deepEqual([withSpan(f, 31, 39).start, withSpan(f, 31, 39).end], [31, 39]);
+  const trimmed = withSpan(f, 31, 39);
+  assert.ok(trimmed);
+  assert.equal(trimmed.locations, undefined);
+  assert.deepEqual([trimmed.start, trimmed.end], [31, 39]);
+});
+
+test("moving either end across the origin keeps the declared parts or refuses the edit", () => {
+  const f = { ...feat("joined", 69, 29), locations: [{ start: 69, end: 79 }, { start: 19, end: 29 }] };
+  assert.equal(withSpan(f, 85, 15), null);
+  assert.equal(withSpan(f, 10, 29), null);
+  assert.equal(withSpan(f, 69, 72), null);
+  assert.deepEqual(withSpan(f, 65, 25)?.locations, [{ start: 65, end: 79 }, { start: 19, end: 25 }]);
+  assert.deepEqual(f.locations, [{ start: 69, end: 79 }, { start: 19, end: 29 }]);
+  const wrap = { ...f, locations: [{ start: 69, end: 4 }, { start: 19, end: 29 }] };
+  assert.deepEqual(withSpan(wrap, 71, 29)?.locations, [{ start: 71, end: 4 }, { start: 19, end: 29 }]);
+  assert.equal(withSpan(wrap, 2, 29), null);
+});
+
+test("editing the endpoints never sorts parts or turns a gap into a feature", () => {
+  const f = { ...feat("joined", 10, 50), locations: [{ start: 10, end: 20 }, { start: 40, end: 50 }] };
+  assert.equal(withSpan(f, 21, 39), null);
+  assert.equal(withSpan(f, 55, 50), null);
+  const unordered = { ...f, locations: [f.locations[0], { start: 5, end: 8 }, f.locations[1]] };
+  assert.equal(withSpan(unordered, 11, 50), null);
 });
 
 test("gaps between the parts of a feature", () => {

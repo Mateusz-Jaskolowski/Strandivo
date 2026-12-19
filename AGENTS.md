@@ -144,7 +144,10 @@ when it reads files there; the ones in `docs/agents/` are read when the task nee
   order they read, with `start`/`end` the first part's start and the last part's end (which
   spans them unless they run backwards, see Coordinates); every edit maps each part.
   GenBank "source" features live in `SeqData.sources`: never shown, but edited along with
-  the sequence and saved.
+  the sequence and saved. When editing endpoints in the inspector, keep the declared
+  order. An ordinary trim can leave just one part. For a join across the origin, move
+  the outer ends only if the same part or gap still crosses it. Refuse an edit that
+  cannot be mapped rather than silently merging the parts.
 - **Reading a CDS** starts at its first whole codon, not its first base: a partial one from a
   database says so with GenBank's `/codon_start`, kept in the feature's notes. Anything that
   translates, numbers residues or maps them back to bases walks `codingPositions`

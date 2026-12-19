@@ -327,18 +327,22 @@ export class Inspector {
 
   private updateFeature(id: string, patch: Partial<SeqFeature>, label = "Edit feature") {
     const d = this.ctx.store.data;
-    // Moving an end of a feature in parts moves its first or last part.
-    const update = (f: SeqFeature) => {
-      const next = { ...f, ...patch };
-      if (patch.start === undefined && patch.end === undefined && patch.strand === undefined) return next;
-      // Residues count from the CDS's start, so moving an end or turning it renumbers its regions.
-      const moved = patch.start !== undefined || patch.end !== undefined ? withSpan(next, next.start, next.end) : next;
-      return carryRegions(f, moved, d.sequence.length, d.sequence.length, r => r);
-    };
-    this.ctx.store.apply({ ...d, features: d.features.map(f => (f.id === id ? update(f) : f)) }, label, {
-      range: { start: patch.start ?? d.features.find(f => f.id === id)!.start, end: patch.end ?? d.features.find(f => f.id === id)!.end },
+    const f = d.features.find(x => x.id === id);
+    if (!f) return false;
+    const moving = patch.start !== undefined || patch.end !== undefined;
+    const moved = moving ? withSpan(f, patch.start ?? f.start, patch.end ?? f.end) : f;
+    if (!moved) {
+      toast("That position would change how the parts of this feature are joined.", "info");
+      return false;
+    }
+    let next = { ...moved, ...patch };
+    // Residues count from the CDS's start, so moving an end or turning it renumbers its regions.
+    if (moving || patch.strand !== undefined) next = carryRegions(f, next, d.sequence.length, d.sequence.length, r => r);
+    this.ctx.store.apply({ ...d, features: d.features.map(x => x === f ? next : x) }, label, {
+      range: { start: next.start, end: next.end },
       focus: { kind: "feature", id }
     });
+    return true;
   }
 
   private updatePrimer(id: string, patch: Partial<SeqPrimer>, label = "Edit primer", key?: string) {
@@ -362,12 +366,13 @@ export class Inspector {
       h("button", { type: "button", "aria-pressed": String(f.strand === s), title, onclick: () => f.strand !== s && this.updateFeature(f.id, { strand: s }, "Change direction") }, label);
     const strand = h("div", { class: "sv-segmented sv-segmented-small", role: "group", "aria-label": "Direction" }, strandBtn(1, "→", "Forward"), strandBtn(-1, "←", "Reverse"), strandBtn(0, "—", "No direction"));
 
-    const posInput = (value: number, label: string, onSet: (v: number) => void) => {
+    const posInput = (value: number, label: string, onSet: (v: number) => boolean) => {
       const input = h("input", { class: "sv-input sv-input-small sv-mono", value: String(value + 1), inputmode: "numeric", "aria-label": label }) as HTMLInputElement;
       input.addEventListener("change", () => {
         const v = Math.round(Number(input.value.replace(/[, ]/g, "")));
-        if (Number.isFinite(v) && v >= 1 && v <= n) onSet(v - 1);
-        else {
+        if (Number.isFinite(v) && v >= 1 && v <= n) {
+          if (v === value + 1 || !onSet(v - 1)) input.value = String(value + 1);
+        } else {
           input.value = String(value + 1);
           toast(`Enter a position from 1 to ${fmt(n)}.`, "info");
         }

@@ -23,6 +23,7 @@ import { spawn } from "node:child_process";
 import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { checkMapRegionDisplay } from "./mapRegions.mjs";
 import { checkMapImage, standaloneSvg } from "./mapImage.mjs";
 
@@ -970,6 +971,34 @@ ORIGIN
       const downloads = await s.exec("return window.__e2eDownloads.length");
       await s.exec("window.__strandivo.openNew(arguments[0]);", ring);
       const ringMade = await s.waitFor("window.__strandivo.store?.data.name === 'origin-test'", 5000);
+      // Try an unsafe move, then a safe one, on a join across the origin.
+      await s.exec(`
+        const s = window.__strandivo.store;
+        const f = { ...s.data.features[0], end: 29, locations: [{ start: 300, end: 320 }, { start: 19, end: 29 }] };
+        s.apply({ ...s.data, features: [f, ...s.data.features.slice(1)] }, "Join parts",
+          { range: { start: f.start, end: f.end }, focus: { kind: "feature", id: f.id } });
+      `);
+      await s.waitFor(`document.querySelector('[data-fold="feature-fields"]')`, 3000);
+      const moved = await s.exec(`
+        const s = window.__strandivo.store;
+        const toggle = '[data-fold="feature-fields"]';
+        const folded = document.querySelector(toggle).getAttribute("aria-expanded") === "false";
+        if (folded) document.querySelector(toggle).click();
+        const field = document.querySelector('[data-section="feature-fields"] [aria-label="Start"]');
+        const change = v => { field.value = v; field.dispatchEvent(new Event("change")); };
+        const before = s.data;
+        change("340");
+        const refused = s.data === before && field.value === "301" && !!Array.from(document.querySelectorAll(".ps-toast")).find(t => t.textContent.includes("parts of this feature"));
+        change("305");
+        const parts = s.data.features[0].locations;
+        s.undo();
+        const restored = s.data === before;
+        if (restored) s.undo();
+        if (folded) document.querySelector(toggle)?.click();
+        return { refused, parts, restored };
+      `);
+      check("An unsafe endpoint edit resets the field and leaves no Undo step", moved.refused && moved.restored);
+      check("Moving an endpoint across the origin keeps both parts in order", isDeepStrictEqual(moved.parts, [{ start: 304, end: 320 }, { start: 19, end: 29 }]), JSON.stringify(moved));
       const ringBefore = ringMade ? await s.exec(summary) : null;
       await s.exec("window.__strandivo.command('save')");
       const ringText = await saved(downloads + 1);

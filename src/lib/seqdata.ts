@@ -549,19 +549,38 @@ export function longestFeatureBand(f: Range, gaps: readonly Range[], n: number):
   return longest;
 }
 
-/**
- * Moves a feature's ends. A feature in parts keeps the parts inside its new span, with
- * the first and last stretched or trimmed to the new ends; across the origin it becomes
- * one piece.
- */
-export function withSpan(f: SeqFeature, start: number, end: number): SeqFeature {
+/** Moving an endpoint must not reorder parts or fill the gaps between them.
+ * Return null if the new span cannot be mapped to the existing parts. */
+export function withSpan(f: SeqFeature, start: number, end: number): SeqFeature | null {
+  if (start === f.start && end === f.end) return f;
   const { locations, ...rest } = f;
-  if (!locations || start > end || locations.some(l => l.start > l.end)) return { ...rest, start, end };
-  const parts = [...locations]
-    .sort((a, b) => a.start - b.start)
+  if (!locations || locations.length < 2) return { ...rest, start, end };
+
+  // A join can cross the origin within a part or between two parts, even after
+  // Make linear. Keep that boundary exactly where the file put it.
+  const wraps = f.start > f.end;
+  if ((start > end) !== wraps) return null;
+  let crossings = 0;
+  for (const [i, part] of locations.entries()) {
+    if (part.start > part.end) crossings++;
+    if (i && part.start <= locations[i - 1].end) crossings++;
+  }
+  if (crossings !== Number(wraps)) return null;
+  if (wraps) {
+    const parts = locations.slice();
+    const last = parts.length - 1;
+    if ((start > parts[0].end) !== (f.start > parts[0].end) ||
+        (parts[last].start > end) !== (parts[last].start > f.end)) return null;
+    parts[0] = { ...parts[0], start };
+    parts[last] = { ...parts[last], end };
+    return { ...rest, start, end, locations: parts };
+  }
+
+  // An ordinary trim may leave only one part, but never just a gap.
+  const parts = locations
     .map(l => ({ start: Math.max(l.start, start), end: Math.min(l.end, end) }))
     .filter(l => l.start <= l.end);
-  if (!parts.length) return { ...rest, start, end };
+  if (!parts.length) return null;
   parts[0].start = start;
   parts[parts.length - 1].end = end;
   return parts.length > 1 ? { ...rest, start, end, locations: parts } : { ...rest, start, end };

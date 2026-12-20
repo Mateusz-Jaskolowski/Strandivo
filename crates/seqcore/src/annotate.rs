@@ -22,7 +22,7 @@
 //! hit's full interval. Trimming the lower hit is what lets a short part sit beside a long
 //! one, and comparing only within a type is what keeps a polylinker inside a `lacZ`.
 
-use crate::align::{local_align, LocalAlignment, Op, Scoring};
+use crate::align::{local_align, LocalAlignment, MatrixTooLarge, Op, Scoring};
 use crate::dna::{code2, reverse_complement};
 use crate::parts::{parts, Molecule, Part, MIN_BASES, MIN_RESIDUES};
 use std::collections::HashMap;
@@ -289,7 +289,7 @@ fn windows(index: &HashMap<u32, Vec<u32>>, query: &[u8], text_len: usize) -> Vec
     out
 }
 
-fn search(text: &[u8], index: &HashMap<u32, Vec<u32>>, part: &'static Part) -> Vec<Hit> {
+fn search(text: &[u8], index: &HashMap<u32, Vec<u32>>, part: &'static Part) -> Result<Vec<Hit>, MatrixTooLarge> {
     let scoring = Scoring::default();
     let forward = part.sequence.as_bytes().to_vec();
     let reverse = reverse_complement(&forward);
@@ -308,7 +308,7 @@ fn search(text: &[u8], index: &HashMap<u32, Vec<u32>>, part: &'static Part) -> V
             let mut at = from;
             loop {
                 let window = &text[at..to];
-                let Some(a) = local_align(window, query, &scoring) else {
+                let Some(a) = local_align(window, query, &scoring)? else {
                     break;
                 };
                 let (matched, columns) = quality(window, query, &a);
@@ -337,7 +337,7 @@ fn search(text: &[u8], index: &HashMap<u32, Vec<u32>>, part: &'static Part) -> V
             }
         }
     }
-    hits
+    Ok(hits)
 }
 
 // ---------- the protein search ----------
@@ -540,11 +540,11 @@ fn search_protein(frames: &[Frame], text_len: usize, part: &'static Part) -> Vec
 
 /// Finds catalog parts in `sequence`, best first, leaving out what `existing` already
 /// covers. Coordinates are 0-based and inclusive, and wrap when a part crosses the origin.
-pub fn detect(sequence: &str, circular: bool, existing: &[Existing]) -> Vec<Suggestion> {
+pub fn detect(sequence: &str, circular: bool, existing: &[Existing]) -> Result<Vec<Suggestion>, MatrixTooLarge> {
     let bases = sequence.as_bytes().to_ascii_uppercase();
     let n = bases.len();
     if n < MIN_BASES {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let catalog: Vec<&'static Part> = parts().iter().filter(|p| p.molecule == Molecule::Dna).collect();
     let proteins: Vec<&'static Part> = parts().iter().filter(|p| p.molecule == Molecule::Protein).collect();
@@ -564,7 +564,7 @@ pub fn detect(sequence: &str, circular: bool, existing: &[Existing]) -> Vec<Sugg
 
     let mut hits: Vec<Hit> = Vec::new();
     for part in &catalog {
-        hits.extend(search(&text, &index, part));
+        hits.extend(search(&text, &index, part)?);
     }
     if !proteins.is_empty() {
         // A codon-optimized insert matches nothing at the DNA level, so the protein it
@@ -586,7 +586,7 @@ pub fn detect(sequence: &str, circular: bool, existing: &[Existing]) -> Vec<Sugg
 
     let kept = dedupe(found, n);
     let winners = resolve_overlaps(kept, n);
-    drop_existing(winners, existing, n)
+    Ok(drop_existing(winners, existing, n))
 }
 
 /// Hits on the sequence's own coordinates, wrapping where they cross the origin.

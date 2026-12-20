@@ -68,6 +68,8 @@ with Unreleased's notes and leaves them where they are.
 - When a feature spans the whole plasmid, the inspector now lists features, primers and
   cut sites that cross its starting point. Deleting the whole plasmid now warns that
   features crossing the origin will be removed.
+- If a comparison exceeds the memory limit, Strandivo marks the read as incomplete
+  or tells you that the feature search could not finish.
 - Long repeats that match exactly no longer appear as a large deletion and insertion.
   If a stretch is too large to align reliably, Strandivo flags the read and leaves
   it out of the consensus.

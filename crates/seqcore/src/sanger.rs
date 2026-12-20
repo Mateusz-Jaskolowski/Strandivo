@@ -10,7 +10,7 @@
 //! same road, aligned along a chain of seeds instead of with a full table.
 
 use crate::abif::estimate_qualities;
-use crate::align::{along_chain, anchored_align, local_align, longest_chain, pair_score, seeds, unique_kmers, Ends, GapTooLarge, KmerIndex, LocalAlignment, Op, Scoring};
+use crate::align::{along_chain, anchored_align, local_align, longest_chain, pair_score, seeds, unique_kmers, Ends, GapTooLarge, KmerIndex, LocalAlignment, MatrixTooLarge, Op, Scoring};
 use crate::dna::{is_acgt, normalize, reverse_complement};
 use crate::trim::mott;
 
@@ -282,20 +282,20 @@ impl Reference {
         self.seq.is_empty()
     }
 
-    fn align(&self, read: &[u8], sc: &Scoring) -> Option<(usize, LocalAlignment)> {
+    fn align(&self, read: &[u8], sc: &Scoring) -> Result<Option<(usize, LocalAlignment)>, MatrixTooLarge> {
         let pad = 60 + read.len() / 5;
         let window = match self.index.best_window(read, pad) {
             Some(w) => (w.start, w.end),
             None if self.text.len() <= FULL_SEARCH_LIMIT => (0, self.text.len()),
-            None => return None,
+            None => return Ok(None),
         };
         let text = &self.text[window.0..window.1];
-        let mut a = local_align(text, read, sc)?;
+        let Some(mut a) = local_align(text, read, sc)? else { return Ok(None) };
         if !self.variable.is_empty() {
             let n = self.seq.len();
             shift_insertions_into_variable(&mut a, text, read, &|i| self.is_variable((window.0 + i) % n), sc);
         }
-        Some((window.0, a))
+        Ok(Some((window.0, a)))
     }
 }
 
@@ -626,7 +626,12 @@ pub fn align_read(reference: &Reference, read: &ReadInput, params: &Params) -> R
                 Strand::Forward => (bases.clone(), trim.0, trim.1),
                 Strand::Reverse => (reverse_complement(&bases), len - trim.1, len - trim.0),
             };
-            if let Some((text_off, aln)) = reference.align(&oriented[from..to], &params.scoring) {
+            let Ok(candidate) = reference.align(&oriented[from..to], &params.scoring) else {
+                // A result from only one of the two searches cannot be ranked.
+                return ReadResult::failed(&read.name, Status::Unresolved, len, trim,
+                    "The alignment exceeded the memory limit. This read was left out of the consensus.");
+            };
+            if let Some((text_off, aln)) = candidate {
                 if best.as_ref().map_or(true, |b| aln.score > b.3.score) {
                     best = Some((strand, from, text_off, aln));
                 }

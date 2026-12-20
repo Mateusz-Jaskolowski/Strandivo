@@ -62,13 +62,14 @@ pub struct DetectResponse {
     pub catalog_version: String,
 }
 
-pub fn detect(request: DetectRequest) -> DetectResponse {
+pub fn detect(request: DetectRequest) -> Result<DetectResponse, String> {
     let existing: Vec<Existing> = request
         .existing
         .into_iter()
         .map(|e| Existing { kind: e.kind, start: e.start, end: e.end, strand: e.strand })
         .collect();
     let suggestions = annotate::detect(&request.sequence, request.circular, &existing)
+        .map_err(|_| "The search exceeded the memory limit. No partial results were returned.".to_owned())?
         .into_iter()
         .map(|s| SuggestionDto {
             part_id: s.part.id.to_string(),
@@ -90,5 +91,5 @@ pub fn detect(request: DetectRequest) -> DetectResponse {
             note: s.part.note.to_string(),
         })
         .collect();
-    DetectResponse { suggestions, catalog_version: seqcore::parts::catalog_version().to_string() }
+    Ok(DetectResponse { suggestions, catalog_version: seqcore::parts::catalog_version().to_string() })
 }

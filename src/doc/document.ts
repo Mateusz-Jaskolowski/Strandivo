@@ -54,6 +54,7 @@ import { documentMethylation, hostMethylation, methylationKey } from "../lib/met
 import { HOST_FIELD } from "../lib/strains.ts";
 import { InfoPanel } from "./info.ts";
 import { READ_EXTENSIONS, ReadSet } from "../sanger/readSet.ts";
+import { differenceCounts, scoreBreakdown } from "../lib/readQuality.ts";
 import { MapView } from "../views/mapView.ts";
 import { SequenceView } from "../views/sequenceView.ts";
 import { Outline } from "../views/outline.ts";
@@ -537,7 +538,9 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
         .filter(x => x.confident)
         .map(x => {
           const effect = x.consequences.map(c => (c.severity === "noncoding" ? c.label : `${c.label} in ${c.feature.name || "feature"}`)).join("; ");
-          return `${describeDifference(x.seen[0].diff, n)}${effect ? `: ${effect}` : ""}`;
+          const { total, unscored } = differenceCounts([x.seen.map(s => s.diff)]);
+          const quality = !unscored ? "" : total === unscored ? " · quality unknown" : ` · ${scoreBreakdown(total, unscored)}`;
+          return `${describeDifference(x.seen[0].diff, n)}${effect ? `: ${effect}` : ""}${quality}`;
         });
       const unavailable = reads.failure ?? (reads.running ? "Aligning…" : reads.stale ? "Open Reads to align against this sequence." : undefined);
       return { unavailable, reads: reads.count, aligned: reads.aligned().length, covered: cov?.covered ?? 0, total: n, differences };

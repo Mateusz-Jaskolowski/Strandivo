@@ -22,6 +22,7 @@ import { cloneSequence, cloneVariants, consensusPieces, type CloneFlag, type Clo
 import { searchVersion, slowVersions } from "../lib/versionMatch.ts";
 import { cloneSummary, summaryText, type CloneSummary } from "../lib/cloneSummary.ts";
 import type { CloneResult, Conflict, Difference, Feature, ReadResult } from "../lib/types.ts";
+import { differenceCounts, qualityText, scoreBreakdown } from "../lib/readQuality.ts";
 import { diffKey, type DiffSite, type ReadSet } from "../sanger/readSet.ts";
 import { CloneSummaryPanel } from "./cloneSummaryPanel.ts";
 import { TraceView, type CloneCalls, type TrackLabel } from "./traceView.ts";
@@ -748,21 +749,21 @@ export class ReadsView {
     if (res.status === "unresolved") return { text: "Alignment incomplete", cls: "sv-text-warn", icon: "warn" };
     if (res.status === "noMatch") return { text: `No match in ${this.ctx.store.data.name || "this sequence"}`, cls: "sv-text-warn", icon: "x" };
     if (res.status === "lowQuality") return { text: "Too few good bases", cls: "sv-text-warn", icon: "x" };
-    const confident = res.differences.filter(d => d.confident).length;
-    const uncertain = res.differences.length - confident;
-    const extra = uncertain ? ` · ${uncertain} uncertain` : "";
-    if (confident) return { text: `${plural(confident, "difference")}${extra}`, cls: "sv-text-diff", icon: "warn" };
-    return { text: `No differences${extra}`, cls: "sv-text-ok", icon: "okCircle" };
+    return this.differenceStatus(res.differences);
   }
 
   private cloneStatus(c: CloneResult): { text: string; cls: string; icon: "okCircle" | "warn" | "x" } {
     if (!c.pieces.length) return { text: "No read aligned", cls: "sv-text-warn", icon: "x" };
-    const confident = c.differences.filter(d => d.confident).length;
-    const uncertain = c.differences.length - confident;
-    const parts = [confident ? plural(confident, "difference") : "No differences"];
+    return this.differenceStatus(c.differences, c.conflicts.length);
+  }
+
+  private differenceStatus(differences: Difference[], conflicts = 0): { text: string; cls: string; icon: "okCircle" | "warn" } {
+    const { total, unscored, uncertain } = differenceCounts([differences]);
+    const parts = [total ? plural(total, "difference") : "No differences"];
+    if (unscored) parts.push(total === unscored ? "quality unknown" : scoreBreakdown(total, unscored));
     if (uncertain) parts.push(`${uncertain} uncertain`);
-    if (c.conflicts.length) parts.push(`reads disagree at ${plural(c.conflicts.length, "place")}`);
-    if (c.conflicts.length || confident) return { text: parts.join(" · "), cls: confident ? "sv-text-diff" : "sv-text-warn", icon: "warn" };
+    if (conflicts) parts.push(`reads disagree at ${plural(conflicts, "place")}`);
+    if (conflicts || total) return { text: parts.join(" · "), cls: total ? "sv-text-diff" : "sv-text-warn", icon: "warn" };
     return { text: parts.join(" · "), cls: "sv-text-ok", icon: "okCircle" };
   }
 
@@ -1374,6 +1375,7 @@ export class ReadsView {
         const cell = r?.read === "all" && r.alternative ? h("td", null, h("span", { class: "sv-clonetab-alt" }, r.alternative)) : this.regionCell(r, common[by]);
         return row(cell, seen, h("td", { class: "sv-td-wrap" }, names.join(", ")));
       }
+      const counts = this.groupCounts(group);
       return row(
         first,
         seen,
@@ -1383,6 +1385,7 @@ export class ReadsView {
           "td",
           { class: "sv-td-wrap sv-mono" },
           mutationsText(v),
+          counts.unscored ? h("div", { class: "sv-small sv-dim" }, scoreBreakdown(counts.total, counts.unscored), group.length > 1 ? ` across ${group.length} clones` : "") : "",
           v.leftOut.length ? h("div", { class: "sv-small sv-dim", title: v.leftOut.join(", ") }, leftOutText(v)) : ""
         ),
         h("td", { class: "sv-dim" }, covered || "—")
@@ -1428,14 +1431,21 @@ export class ReadsView {
     );
   }
 
+  /** Identical clones can have different scores. Include every clone named on the row. */
+  private groupCounts(group: number[]) {
+    return differenceCounts(group.map(i => this.variants(i)!.changes));
+  }
+
   /** Tab-separated, one row per different clone. */
   private cloneTableText(): string {
     const r = this.reads;
     const regions = this.regionNames();
-    const lines = [["Clone", "Same as", "Status", ...regions, "Mutations", ...(regions.length ? ["Design"] : []), "Read", "Reads"].join("\t")];
+    const lines = [["Clone", "Same as", "Status", ...regions, "Mutations", ...(regions.length ? ["Design"] : []), "Read", "Reads", "Scored differences across clones", "Unscored differences across clones"].join("\t")];
     for (const group of this.identicalGroups()) {
       const v = this.variants(group[0])!;
       const c = r.clones[group[0]];
+      const counts = this.groupCounts(group);
+      const aligned = group.some(i => r.clones[i].pieces.length);
       lines.push(
         [
           this.cloneName(group[0]),
@@ -1445,7 +1455,9 @@ export class ReadsView {
           [mutationsText(v), v.leftOut.length ? `(${leftOutText(v)}: ${v.leftOut.join(", ")})` : ""].filter(Boolean).join(" "),
           ...(regions.length ? [v.regions.flatMap(x => x.violations).join("; ")] : []),
           v.covered.map(x => `${x.start + 1}-${x.end + 1}`).join(", "),
-          c.reads.map(i => r.reads[i]?.name ?? "").join(", ")
+          c.reads.map(i => r.reads[i]?.name ?? "").join(", "),
+          aligned ? counts.scored : "",
+          aligned ? counts.unscored : ""
         ].join("\t")
       );
     }
@@ -1743,13 +1755,14 @@ export class ReadsView {
     const total = r.aligned().reduce((s, i) => s + r.results[i].refSpan, 0);
     const head = h("p", { class: "sv-pane-note sv-reads-diffs-note" }, this.sites.length ? `${plural(this.sites.length, "place")} differ from the reference` : `Nothing differs across ${fmt(total)} aligned bases`);
     if (!this.sites.length) {
-      this.diffs.replaceChildren(head);
+      const conflicts = this.conflictsTable();
+      this.diffs.replaceChildren(...(conflicts.length ? conflicts : [head]));
       return;
     }
     const selected = this.selectedClone();
     const rows = this.sites.map((s, i) => {
       // A clone's quality adds up its reads that agree.
-      const quals = s.seen.map(x => (x.diff.quality === null ? "no score" : `Q${x.diff.quality}`) + (x.diff.reads.length > 1 ? ` (${x.diff.reads.length} reads)` : ""));
+      const quals = s.seen.map(x => r.cloneQuality(x.diff) + (x.diff.reads.length > 1 ? ` (${x.diff.reads.length} reads)` : ""));
       const agree = s.seen.length > 1 ? (s.seen.every(x => x.diff.confident) ? " · clones agree" : "") : "";
       const doubt = s.seen.every(x => x.diff.homopolymer) ? " · homopolymer" : " · low quality";
       const names = s.seen.map(x => this.cloneName(x.clone));
@@ -1811,11 +1824,11 @@ export class ReadsView {
   /** "A01_M13F: G (Q38) · A01_M13R: A (Q35)": what each read says at a conflict. */
   private callsText(c: Conflict): string {
     return c.calls
-      .map(x => `${this.reads.reads[x.read]?.name ?? "read"}: ${c.kind === "insertion" ? (x.bases ? `ins ${x.bases}` : "nothing inserted") : x.bases === "-" ? "no base" : x.bases}${x.quality === null ? "" : ` (Q${x.quality})`}`)
+      .map(x => `${this.reads.reads[x.read]?.name ?? "read"}: ${c.kind === "insertion" ? (x.bases ? `ins ${x.bases}` : "nothing inserted") : x.bases === "-" ? "no base" : x.bases} (${qualityText(x.quality, this.reads.results[x.read]?.qualityEstimated)})`)
       .join(" · ");
   }
 
-  /** Places where good reads of one clone disagree: neither is reported as a change. */
+  /** Disagreements stay separate from counted changes, including those without scores. */
   private conflictsTable(): Node[] {
     const list = this.reads.conflicts();
     if (!list.length) return [];
@@ -1836,7 +1849,7 @@ export class ReadsView {
         "div",
         { class: "sv-reads-sec-head" },
         h("h3", { class: "sv-pane-title" }, "Reads disagree"),
-        h("span", { class: "sv-pane-note" }, "Good reads of one clone differ here, so nothing is reported as a change. Check the traces.")
+        h("span", { class: "sv-pane-note" }, "Reads of the same clone disagree here, so neither call counts as a change.")
       ),
       h(
         "div",
@@ -1897,7 +1910,7 @@ export class ReadsView {
     if (res.wholePlasmid) facts.push(["Size", sizeText(res.readLength, n)]);
     else if (res.trimEnd > res.trimStart && !res.longRead) facts.push(["Kept", h("span", null, `${fmt(res.trimStart + 1)}–${fmt(res.trimEnd)}`, h("span", { class: "sv-dim" }, " after trimming"))]);
     const q = r.meanQuality(i);
-    facts.push(["Quality", q !== null ? `mean Q${Math.round(q)}` : res.qualityEstimated ? "estimated from the trace" : read?.chromatogram ? "—" : "no trace (text read)"]);
+    facts.push(["Quality", q !== null ? `mean Q${Math.round(q)}` : res.qualityEstimated ? "estimated from the trace" : "unknown"]);
     if (read) facts.push(["Clone", this.clonePicker(i)]);
     sections.push(
       h(
@@ -1921,7 +1934,7 @@ export class ReadsView {
           "div",
           { class: "sv-insp-section" },
           h("h3", { class: "sv-section-title" }, "Differences in this read"),
-          ...res.differences.map(d => this.diffCard(d, r.cloneOf(i)))
+          ...res.differences.map(d => this.diffCard(d, r.cloneOf(i), qualityText(d.quality, res.qualityEstimated)))
         )
       );
     }
@@ -2001,7 +2014,10 @@ export class ReadsView {
       const columns = clone.pieces.flatMap(p => p.qualities);
       const good = columns.filter(q => q >= r.minQuality).length;
       const both = clone.pieces.reduce((s, p) => s + p.depth.filter(d => d > 1).length, 0);
-      facts.push(["Consensus", h("span", null, `${Math.floor((good / columns.length) * 100)}% at Q${r.minQuality} or better`, h("span", { class: "sv-dim" }, both ? ` · ${fmt(both)} bases read more than once` : ""))]);
+      const aligned = clone.reads.filter(i => r.results[i]?.status === "aligned");
+      const scored = aligned.filter(i => r.hasScores(i)).length;
+      const quality = !scored ? "Quality unknown" : scored < aligned.length ? "Some reads lack quality scores" : `${Math.floor((good / columns.length) * 100)}% at Q${r.minQuality} or better`;
+      facts.push(["Consensus", h("span", null, quality, h("span", { class: "sv-dim" }, both ? ` · ${fmt(both)} bases read more than once` : ""))]);
     }
     const v = ci >= 0 ? this.variants(ci) : null;
     if (v && clone?.pieces.length) facts.push(["Mutations", h("span", { class: "sv-mono" }, mutationsText(v))]);
@@ -2017,7 +2033,7 @@ export class ReadsView {
       )
     );
     if (clone?.differences.length) {
-      sections.push(h("div", { class: "sv-insp-section" }, h("h3", { class: "sv-section-title" }, "Differences in this clone"), ...clone.differences.map(d => this.diffCard(d, ci))));
+      sections.push(h("div", { class: "sv-insp-section" }, h("h3", { class: "sv-section-title" }, "Differences in this clone"), ...clone.differences.map(d => this.diffCard(d, ci, r.cloneQuality(d)))));
     }
     if (clone?.conflicts.length) {
       sections.push(
@@ -2061,7 +2077,7 @@ export class ReadsView {
   }
 
   /** A read's or a clone's difference; `clone` is the clone it belongs to (for "also in"). */
-  private diffCard(d: Difference, clone: number): HTMLElement {
+  private diffCard(d: Difference, clone: number, quality: string): HTMLElement {
     const n = this.ctx.store.data.sequence.length;
     const cons = this.reads.consequencesOf(d);
     const site = this.sites.findIndex(s => s.key === diffKey(d));
@@ -2069,7 +2085,7 @@ export class ReadsView {
     const reads = "reads" in d && Array.isArray(d.reads) && d.reads.length > 1 ? `in ${d.reads.length} reads` : "";
     const detail = cons.find(c => c.detail)?.detail;
     const doubt = d.homopolymer ? "in a run of one base, often the sequencer's error" : d.confident ? "" : "low quality";
-    const meta = [detail, d.quality === null ? "" : `Q${d.quality}`, reads, doubt, others.length ? `also in ${others.join(", ")}` : ""].filter(Boolean).join(" · ");
+    const meta = [detail, quality, reads, doubt, others.length ? `also in ${others.join(", ")}` : ""].filter(Boolean).join(" · ");
     return h(
       "div",
       { class: `sv-diff-card${d.confident ? "" : " sv-uncertain"}` },

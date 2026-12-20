@@ -19,12 +19,19 @@ and CI checks that they exist.
   together. `src/lib/clones.ts` guesses clones from the reads' names, taken all together;
   a read the user moves (the clone picker in the inspector, the menu or dragging) keeps
   that choice in `LoadedRead.clone`. Each read goes to the core with its clone key, and the core returns
-  `clones` beside `reads`: a consensus per clone, its differences and its conflicts (good
-  reads that disagree, never reported as a change). What counts differences (Reads tab,
+  `clones` beside `reads`: a consensus per clone, its differences and its conflicts
+  (reads that disagree, never reported as a change). What counts differences (Reads tab,
   Info, coverage in the inspector) counts the clones', so a change two reads show counts
   once; a read's own differences are only shown for that read. A clone of one read is
   shown as the read. Clone results refer to reads by index, so regrouping or removing a
   read drops them until aligned again.
+- **Quality in summaries** (`src/lib/readQuality.ts`): `confident` means a difference
+  counts, even when its quality is unknown. Keep it in the verification total.
+  Split counted differences by their own score. Null means unknown, Q0 is a score,
+  and a trace estimate is a score labelled as estimated. Count each consensus
+  difference once, by its consensus score even when some supporting reads lack scores.
+  Keep conflicts separate. For grouped clone rows add the counts from every clone
+  in the row. The Summary view uses only the changes included in its mutation rate.
 - **Mutations of a clone** come from `src/lib/variants.ts`, which reads the consensus codon
   by codon in each CDS (two changes in one codon are one amino-acid change) and names
   them short, HGVS-style: W163R, W163*, L54=, L54fs, G50_S52del, T7_L8insYLG, …delins…

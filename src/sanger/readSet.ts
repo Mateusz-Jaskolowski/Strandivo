@@ -12,6 +12,7 @@ import { cleanBaseCalls, hasUsableQualities, peakRatios, usableQualities } from 
 import { clonePeaks, type ClonePeaks } from "../lib/mixes.ts";
 import { guessClones, type CloneGuess } from "../lib/clones.ts";
 import type { Drop } from "../lib/readDrag.ts";
+import { differenceCounts, qualityText } from "../lib/readQuality.ts";
 import { fileRecords, savedClones, type ReadCheck, type SavedRead } from "../lib/readCheck.ts";
 import { splitVariable, variableFeatures, variableRanges } from "../lib/variable.ts";
 import { consequenceIn, describeDifference, featuresAt, type Consequence } from "../lib/genetics.ts";
@@ -40,6 +41,8 @@ export interface LoadedRead {
   peaks: Float32Array | null;
   /** Phred scores, from a FASTQ file. */
   qualities: number[] | null;
+  /** Whether the core can use the file's scores, before any trace estimates. */
+  hasFileScores: boolean;
   /** The clone its name suggests, among all the reads' names. */
   guess: CloneGuess;
   /** The clone the user put it in, instead of the guess. */
@@ -58,7 +61,7 @@ export interface DiffSite {
   /** Clones (indices into `ReadSet.clones`) and their difference here. */
   seen: { clone: number; diff: CloneDifference }[];
   consequences: Consequence[];
-  /** At least one clone shows it with good quality. */
+  /** At least one clone counts it, including differences without a score. */
   confident: boolean;
 }
 
@@ -160,6 +163,8 @@ export class ReadSet {
             path: f.path ?? null,
             peaks: r.chromatogram ? peakRatios(r.chromatogram) : null,
             qualities: r.qualities ?? null,
+            // As in align_read, a whole file of Q0/Q1 values supplies no usable scores.
+            hasFileScores: r.chromatogram ? hasUsableQualities(r.chromatogram) : !!r.qualities?.some(q => q > 1),
             guess: { key: null, label: r.name },
             clone: r.clone ? `${r.clone}@${batch}` : null
           });
@@ -502,6 +507,18 @@ export class ReadSet {
     return this.clones.flatMap((c, i) => c.conflicts.map(conflict => ({ clone: i, conflict }))).sort((a, b) => a.conflict.refPos - b.conflict.refPos);
   }
 
+  hasScores(index: number): boolean {
+    return !!this.results[index]?.qualityEstimated || !!this.reads[index]?.hasFileScores;
+  }
+
+  cloneQuality(d: CloneDifference): string {
+    if (d.quality === null) return "quality unknown";
+    const sources = [];
+    if (d.reads.some(i => this.results[i]?.qualityEstimated)) sources.push("trace estimates");
+    if (d.reads.some(i => !this.hasScores(i))) sources.push("unscored reads");
+    return `Q${d.quality}` + (sources.length ? ` (includes ${sources.join(" and ")})` : "");
+  }
+
   /** Mean quality of the bases a read kept after trimming, if the file has scores. */
   meanQuality(index: number): number | null {
     const read = this.reads[index];
@@ -560,22 +577,25 @@ export class ReadSet {
   /** Tab-separated table of the results, for a spreadsheet or lab notebook. */
   summaryTable(): string {
     const n = this.reference().sequence.length;
-    const lines = [["Read", "Clone", "Strand", "Status", "Start", "End", "Identity %", "Confident differences", "Details"].join("\t")];
+    const lines = [["Read", "Clone", "Strand", "Status", "Start", "End", "Identity %", "Counted differences", "Details", "Scored differences", "Unscored differences"].join("\t")];
     for (const [i, r] of this.results.entries()) {
       const read = this.reads[i];
       const ok = r.status === "aligned";
       const end = (r.refStart + r.refSpan - 1) % n;
+      const counts = differenceCounts([r.differences]);
       const diffs = r.differences
         .filter(d => d.confident)
         .map(d => {
           const eff = this.consequencesOf(d)
             .map(c => `${c.feature.name || "feature"} ${c.label}`)
             .join(", ");
-          return describeDifference(d, n) + (eff ? ` [${eff}]` : "");
+          return `${describeDifference(d, n)} (${qualityText(d.quality, r.qualityEstimated)})` + (eff ? ` [${eff}]` : "");
         });
-      lines.push(
-        [r.name, read ? this.cloneLabel(this.cloneKey(read)) : "", ok ? r.strand : "", r.status, ok ? r.refStart + 1 : "", ok ? end + 1 : "", ok ? (r.identity * 100).toFixed(1) : "", ok ? diffs.length : "", diffs.join("; ") || r.message || ""].join("\t")
-      );
+      lines.push([
+        r.name, read ? this.cloneLabel(this.cloneKey(read)) : "", ok ? r.strand : "", r.status,
+        ok ? r.refStart + 1 : "", ok ? end + 1 : "", ok ? (r.identity * 100).toFixed(1) : "",
+        ok ? counts.total : "", diffs.join("; ") || r.message || "", ok ? counts.scored : "", ok ? counts.unscored : ""
+      ].join("\t"));
     }
     return lines.join("\n");
   }

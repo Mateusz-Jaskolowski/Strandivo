@@ -62,6 +62,7 @@ export interface Difference {
   readBases: string;
   readPos: number;
   quality: number | null;
+  /** Included in difference totals. Can be true when quality is unknown. */
   confident: boolean;
   /** A long read's indel in a run of one base: likely the sequencer's, so never confident. */
   homopolymer?: boolean;
@@ -121,13 +122,13 @@ export interface ConsensusPiece {
   gappedReference: string;
   /** The consensus, as long as `gappedReference`, with `-` where bases are missing. */
   gappedConsensus: string;
-  /** Quality of each column; 0 where good reads disagree. */
+  /** Zero for both missing scores and conflicting calls. */
   qualities: number[];
   /** Reads covering each column. */
   depth: number[];
 }
 
-/** A place where good reads of one clone disagree: a question for the traces. */
+/** A disagreement within a clone, which can include reads without scores. */
 export interface Conflict {
   /** Different bases at `refPos`, or different bases inserted before it. */
   kind: "base" | "insertion";

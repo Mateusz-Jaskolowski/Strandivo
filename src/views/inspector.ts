@@ -17,7 +17,7 @@ import { libraryMatch } from "../lib/library.ts";
 import { overTmLimit, TM_APART } from "../lib/primerPairs.ts";
 import { frameLabel, type Orf } from "../lib/orfs.ts";
 import { gcPercent } from "../lib/labinfo.ts";
-import { bindingSiteSummary, changesText, primerReport, selectionTmText, tmLabel } from "../lib/primers.ts";
+import { changesText, primerReport, selectionTmText, tmLabel } from "../lib/primers.ts";
 import { translateCodon } from "../lib/genetics.ts";
 import { carryRegions, isClipped, proteinRegionTargets, regionColor, regionFeatureNotes, regionFeatureType, regionRange, regionSpans, regionsOf, regionTree, withRegions, type ProteinRegion } from "../lib/regions.ts";
 import type { VariableDesign } from "../lib/types.ts";
@@ -943,7 +943,7 @@ export class Inspector {
 
     // Sites fact: primary site count, per-site breakdown when multiple, plus partial 3′ hits.
     const siteChildren: Node[] = [
-      h("span", { class: report.sites !== 1 || report.possibleSites ? "sv-text-warn" : undefined }, bindingSiteSummary(report.sites, report.possibleSites))
+      h("span", { class: report.sites !== 1 || report.possibleSites ? "sv-text-warn" : undefined }, report.siteSummary)
     ];
     if (report.partialSites.length) {
       siteChildren.push(

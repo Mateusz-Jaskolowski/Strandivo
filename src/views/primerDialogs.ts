@@ -140,7 +140,7 @@ export function openLibraryPicker(ctx: DocContext) {
         h("span", { class: "sv-pick-name" }, x.primer.name),
         h("span", { class: "sv-pick-meta sv-mono" }, where(s)),
         h("span", { class: "sv-pick-meta" }, x.tm === null ? "—" : `${x.tm.toFixed(1)} °C`),
-        h("span", { class: "sv-pick-note" }, here ? "Already here" : possible || x.sites.length > 1 ? bindingSiteSummary(x.sites.length, possible) : x.primer.notes)
+        h("span", { class: "sv-pick-note" }, here ? "Already here" : possible || x.sites.length > 1 ? bindingSiteSummary(x.sites, possible) : x.primer.notes)
       );
     });
     const others = lib.length - bindingLibraryPrimers(d).length;
@@ -853,10 +853,9 @@ export function openDesignDialog(ctx: DocContext, initial: DesignTarget | null =
       };
       const product = pcrProduct(d.sequence, d.circular, { name: "F", ...pair.forward, bases: pair.forward.bases.toUpperCase() }, { name: "R", ...pair.reverse, bases: pair.reverse.bases.toUpperCase() });
       const notes: Node[] = [];
-      // A region inside a repeat may have no single-site primer, and the scoring then
-      // settles for one: say so, as it amplifies more than this region.
+      // Design counts each direction separately and doesn't keep the coordinates.
       for (const x of [f, r]) {
-        if (x.primer.sites > 1) notes.push(h("p", { class: "sv-small sv-text-warn" }, iconSvg("warn", 13), ` ${x.name} may bind in ${x.primer.sites} places in this sequence.`));
+        if (x.primer.sites > 1) notes.push(h("p", { class: "sv-small sv-text-warn" }, iconSvg("warn", 13), ` ${x.name} has ${x.primer.sites} directional matches. Each extra match counts against the pair.`));
         if (x.primer.selfDimer >= DIMER_BASES) notes.push(h("p", { class: "sv-small sv-text-warn" }, iconSvg("warn", 13), ` ${x.name}'s 3′ end pairs with itself over ${x.primer.selfDimer} bases.`));
       }
       const crossed = crossDimer(pair.forward.bases, pair.reverse.bases);

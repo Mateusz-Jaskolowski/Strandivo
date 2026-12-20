@@ -15,6 +15,7 @@ import { copyFileSync, readFileSync, statSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { CoreInstance } from "../src/core/instance.ts";
+import { MAX_REQUEST_BYTES } from "../src/lib/coreLimits.ts";
 
 const LIMIT = 512 * 1024;
 const at = p => fileURLToPath(new URL(`../${p}`, import.meta.url));
@@ -52,6 +53,9 @@ const names = r => (r.suggestions ?? []).map(s => s.name);
 const trapped = await core.run("trap").then(() => "no error", e => e.message);
 if (!/capacity overflow/.test(trapped)) fail(`a panic wasn't reported with its message (${trapped})`);
 if (!(await core.run("catalogVersion"))) fail("it has no catalog version");
+// Reject before encoding the input. The same client must still answer the next request.
+const rejected = await core.run("align", "x".repeat(MAX_REQUEST_BYTES + 1)).then(() => "", e => e.message);
+if (!/too large/.test(rejected)) fail("an oversized request wasn't rejected");
 const found = names(await detect());
 if (!found.includes("ori") || !found.includes("AmpR")) fail(`pUC19's ori and AmpR weren't found (${found.join(", ")})`);
 console.log(`seqcore.wasm: ${size}; recovers from a panic and finds pUC19's parts`);

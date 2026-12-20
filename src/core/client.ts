@@ -5,6 +5,7 @@
 // for alignment and detection in the browser version. Only src/web.ts imports this, so the
 // desktop build never holds the worker or the module.
 
+import { checkRequestSize } from "../lib/coreLimits.ts";
 import type { WebCore } from "../platform.ts";
 import type { CoreOp } from "./instance.ts";
 import type { CoreReply, CoreRequest } from "./worker.ts";
@@ -35,6 +36,7 @@ function start(): Worker {
 }
 
 function ask(op: CoreOp, body = ""): Promise<string> {
+  checkRequestSize(body);
   const w = (worker ??= start());
   const id = nextId++;
   return new Promise((resolve, reject) => {

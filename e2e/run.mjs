@@ -369,6 +369,64 @@ async function checkCodonGestures(s, root, label) {
   await s.click(hit(0));
 }
 
+/** Collect timings on the visible Sequence tab. The second animation frame gives
+ * the webview a chance to paint, without claiming to time physical display refresh.
+ * Only edit correctness and sample collection gate CI, never runner speed. */
+async function profileEdits(s) {
+  for (const large of [false, true]) {
+    const size = await s.exec(`${doc}
+      if (arguments[0]) {
+        const features = Array.from({ length: 200 }, (_, i) => ({
+          id: "row-" + i, name: "Label " + i, type: "misc_feature",
+          start: i * 250, end: i * 250 + 180, strand: 1, notes: {}, raw: {}
+        }));
+        s.apply({ ...s.data, sequence: "N".repeat(50000), features, primers: [], sources: [] }, "Profile layout");
+      }
+      return { length: s.length, labels: s.data.features.length };
+    `, large);
+    const samples = [];
+    for (let i = 0; i < 3; i++) {
+      await s.exec(`${doc}
+        s.select({ range: null, caret: 5, anchor: 5 });
+        document.querySelector(".sv-clipboard").focus();
+        const sample = { layout: 0, render: 0, renders: 0 };
+        window.__editSample = sample;
+        const start = event => {
+          if (event.key !== "Enter") return;
+          window.removeEventListener("keydown", start, true);
+          const at = performance.now();
+          window.__strandivo.observeSequenceRender((layout, total) => {
+            sample.layout += layout;
+            sample.render += total;
+            sample.renders++;
+          });
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            window.__strandivo.observeSequenceRender();
+            sample.twoFrames = performance.now() - at;
+          }));
+        };
+        window.addEventListener("keydown", start, true);
+      `);
+      await s.press("n");
+      await s.press(ENTER);
+      if (!await s.waitFor("window.__editSample.twoFrames !== undefined", 5000)) throw new Error("No frame after Enter");
+      samples.push(await s.exec(`${doc}
+        const sample = window.__editSample;
+        delete window.__editSample;
+        sample.length = s.length;
+        s.undo();
+        sample.restored = s.length;
+        return sample;
+      `));
+    }
+    if (large) await s.exec(`${doc} s.undo();`);
+    const median = key => samples.map(t => t[key]).sort((a, b) => a - b)[1].toFixed(1);
+    check(`Enter commits and Undo restores an edit at ${size.length} bases and ${size.labels} annotations`,
+      samples.every(t => t.length === size.length + 1 && t.restored === size.length && t.renders > 0),
+      `Median of 3 in ms, row layout ${median("layout")}, full Sequence render including layout ${median("render")}, Enter to second frame ${median("twoFrames")}`);
+  }
+}
+
 /** Two distinct edits of 3 and 4 bases are on the stack. Record the order of key,
  * menu and store events without assuming which route the platform uses. */
 async function checkHistoryShortcuts(s, initial) {
@@ -691,6 +749,8 @@ async function main() {
     await s.exec(`${doc} s.select({ range: null, caret: 5, anchor: 5 });`);
     const focused = await s.exec("return document.activeElement?.classList.contains('sv-clipboard')");
     check("Clicking the sequence puts the cursor there", focused);
+    await profileEdits(s);
+    await s.exec(`${doc} s.select({ range: null, caret: 5, anchor: 5 }); document.querySelector(".sv-clipboard").focus();`);
     const n0 = (await state()).len;
     const editCard = () => s.exec(`${doc} const c = document.querySelector('.sv-edit');
       return { open: !!c, text: c?.textContent ?? '', on: c?.querySelector('.sv-edit-side-on')?.textContent ?? '', struck: document.querySelectorAll('.sv-gone-band').length, len: s.data.sequence.length };`);

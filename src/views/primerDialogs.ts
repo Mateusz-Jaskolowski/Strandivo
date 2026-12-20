@@ -15,7 +15,7 @@ import { primerLibrary } from "../primerLibrary.ts";
 import { serialize } from "../doc/fileio.ts";
 import { fromParsed, toParsed } from "../doc/convert.ts";
 import { chooseSavePath, openFiles, openLibrary, saveText } from "../platform.ts";
-import { annealingTemp, crossDimer, currentTmSettings, DIMER_BASES, meltingTemp, tmBases, withNebPolymerase } from "../lib/primers.ts";
+import { annealingTemp, bindingSiteSummary, possibleMatch, crossDimer, currentTmSettings, DIMER_BASES, meltingTemp, tmBases, withNebPolymerase } from "../lib/primers.ts";
 import { alignPrimer } from "../lib/primerAlign.ts";
 import { NEB_POLYMERASES, nebPolymerase } from "../lib/polymerases.ts";
 import { PCR_PROTOCOLS, TEMPLATES, templatesFor, type TemplateKind } from "../lib/pcrProtocols.ts";
@@ -81,7 +81,7 @@ export function rerender(d: Dialog, render: () => void) {
 export function openLibraryPicker(ctx: DocContext) {
   const d0 = ctx.store.data;
   let off = () => {};
-  const dlg = ctx.openDialog({ dismissOnBackdrop: true, title: "Add from library", note: `Primers from your lab's library that bind ${d0.name || "this sequence"}.`, width: 640, onClose: () => off() });
+  const dlg = ctx.openDialog({ dismissOnBackdrop: true, title: "Add from library", note: `Primers from your lab's library with matches in ${d0.name || "this sequence"}.`, width: 640, onClose: () => off() });
   const search = h("input", { class: "sv-input sv-input-filter", type: "search", placeholder: "Search the library", "aria-label": "Search the library" }) as HTMLInputElement;
   const list = h("div", { class: "sv-pick-list" });
   const chosen = new Set<string>();
@@ -126,6 +126,7 @@ export function openLibraryPicker(ctx: DocContext) {
     const rows = hits.map(x => {
       const here = present.has(x.primer.bases);
       const s = x.sites[0];
+      const possible = x.sites.filter(site => site.possible).length;
       const box = h("input", { type: "checkbox", checked: chosen.has(x.primer.id), disabled: here }) as HTMLInputElement;
       box.addEventListener("change", () => {
         if (box.checked) chosen.add(x.primer.id);
@@ -139,7 +140,7 @@ export function openLibraryPicker(ctx: DocContext) {
         h("span", { class: "sv-pick-name" }, x.primer.name),
         h("span", { class: "sv-pick-meta sv-mono" }, where(s)),
         h("span", { class: "sv-pick-meta" }, x.tm === null ? "—" : `${x.tm.toFixed(1)} °C`),
-        h("span", { class: "sv-pick-note" }, here ? "Already here" : x.sites.length > 1 ? `${x.sites.length} sites` : x.primer.notes)
+        h("span", { class: "sv-pick-note" }, here ? "Already here" : possible || x.sites.length > 1 ? bindingSiteSummary(x.sites.length, possible) : x.primer.notes)
       );
     });
     const others = lib.length - bindingLibraryPrimers(d).length;
@@ -171,7 +172,7 @@ export function openLibraryPicker(ctx: DocContext) {
     ctx.store.apply({ ...d, primers: [...d.primers, ...added] }, added.length === 1 ? "Add primer" : "Add primers", { range: { start: last.start, end: last.end }, focus: { kind: "primer", id: last.id } });
     added.forEach(() => track("primer_added", { how: "library" }));
     dlg.close();
-    toast(`Added ${added.length === 1 ? added[0].name : plural(added.length, "primer")}${multi.length ? `. ${multi.join(", ")} ${multi.length === 1 ? "binds" : "bind"} more than one place; added at the first.` : "."}`, "success", multi.length ? 6000 : 3500);
+    toast(`Added ${added.length === 1 ? added[0].name : plural(added.length, "primer")}${multi.length ? `. ${multi.join(", ")} ${multi.length === 1 ? "has" : "have"} multiple matches. Added at the first.` : "."}`, "success", multi.length ? 6000 : 3500);
   };
 
   search.addEventListener("input", render);
@@ -308,7 +309,7 @@ function primerOptions(d: SeqData): PrimerOption[] {
   const present = new Set(d.primers.map(p => p.bases.toUpperCase()));
   for (const hit of bindingLibraryPrimers(d)) {
     if (present.has(hit.primer.bases)) continue;
-    hit.sites.forEach((s, i) => out.push({ key: `l:${hit.primer.id}:${i}`, group: "library", label: `${hit.primer.name} (${where(s)})`, primer: { name: hit.primer.name, bases: hit.primer.bases, start: s.start, end: s.end, strand: s.strand } }));
+    hit.sites.forEach((s, i) => out.push({ key: `l:${hit.primer.id}:${i}`, group: "library", label: `${hit.primer.name} (${where(s)}${s.possible ? ", possible" : ""})`, primer: { name: hit.primer.name, bases: hit.primer.bases, start: s.start, end: s.end, strand: s.strand } }));
   }
   return out;
 }
@@ -535,6 +536,9 @@ export function openPcrDialog(ctx: DocContext, preset: { forward?: string; rever
         ["Contains", featuresText]
       ];
       const warnings: string[] = productAdvice(polymerase, template, product.length, overview.gcPercent);
+      if (possibleMatch(alignF, f.bases, d.sequence) || possibleMatch(alignR, r.bases, d.sequence)) {
+        warnings.push("This product assumes ambiguous bases match at the selected primer sites.");
+      }
       if (tmF !== null && tmR !== null && Math.abs(tmF - tmR) > TM_APART) warnings.push(`The two Tms are more than ${TM_APART} °C apart.`);
       // Either 3′ end extending on the other primer makes primer dimer instead of product.
       const dimer = crossDimer(f.bases, r.bases);
@@ -852,7 +856,7 @@ export function openDesignDialog(ctx: DocContext, initial: DesignTarget | null =
       // A region inside a repeat may have no single-site primer, and the scoring then
       // settles for one: say so, as it amplifies more than this region.
       for (const x of [f, r]) {
-        if (x.primer.sites > 1) notes.push(h("p", { class: "sv-small sv-text-warn" }, iconSvg("warn", 13), ` ${x.name} binds ${x.primer.sites} places in this sequence.`));
+        if (x.primer.sites > 1) notes.push(h("p", { class: "sv-small sv-text-warn" }, iconSvg("warn", 13), ` ${x.name} may bind in ${x.primer.sites} places in this sequence.`));
         if (x.primer.selfDimer >= DIMER_BASES) notes.push(h("p", { class: "sv-small sv-text-warn" }, iconSvg("warn", 13), ` ${x.name}'s 3′ end pairs with itself over ${x.primer.selfDimer} bases.`));
       }
       const crossed = crossDimer(pair.forward.bases, pair.reverse.bases);

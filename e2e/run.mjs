@@ -956,6 +956,23 @@ async function main() {
     check("Add reverse primer adds the bottom-strand primer over the selection", added && added.start === 100 && added.end === 119 && added.strand === -1 && added.rc, JSON.stringify(added));
     await s.exec(`${doc} s.undo(); delete window.__strandivoMenu;`);
 
+    // A possible match is a preview until the user chooses it.
+    await s.exec(`${doc} s.selectRange(null); window.__strandivo.command('add-primer');`);
+    await s.waitFor("document.querySelector('.sv-pdlg-seq-input')", 3000);
+    const possibleSite = await s.exec(`${doc}
+      const input = document.querySelector('.sv-pdlg-seq-input');
+      input.value = s.data.sequence.slice(100, 115) + 'N' + s.data.sequence.slice(116, 124);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const add = document.querySelector('.sv-pdlg-foot-btns .sv-btn-primary');
+      const preview = document.querySelector('.sv-pdlg-site-select option:checked')?.textContent;
+      const pending = add.disabled;
+      document.querySelector('.sv-pdlg-preview-banner button')?.click();
+      return { preview, pending, chosen: !add.disabled, checks: document.querySelector('.sv-pdlg-checks-list')?.textContent };`);
+    check("An ambiguous primer previews all 24 bases and needs an explicit site choice",
+      possibleSite.pending && possibleSite.chosen && /Possible.*24 bp/.test(possibleSite.preview) && /1 possible site/.test(possibleSite.checks), JSON.stringify(possibleSite));
+    await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Cancel']", "xpath");
+    await s.waitFor("!document.querySelector('.sv-dialog')", 3000);
+
     // --- invert selection: on a circular plasmid an insert's inverse is one stretch across the origin ---
     const statusBp = "return Number(Array.from(document.querySelectorAll('.sv-status-left span')).map(x => x.textContent).find(t => /^[\\d,]+ bp$/.test(t))?.replace(/[, bp]/g, ''));";
     const viewHeight = await s.exec("return window.innerHeight");

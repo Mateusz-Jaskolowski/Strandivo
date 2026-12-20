@@ -44,6 +44,11 @@ and CI checks that they exist.
   clones alike, so whatever counts changes leaves them out. `cloneVariants` reads each
   region's contents from the consensus, and still uses `variable` for proteins, the clone's
   key and "Open clone as file". Code that uses differences must decide which list it means.
+  A pattern follows the clone's bases in reading order. Report violations at their
+  reference positions, even past an insertion or deletion. Number inserted bases
+  from one in top-strand order after the preceding reference base, so the same
+  insertion has the same coordinates on either strand. Count a shared boundary
+  only once when the region spans a whole circle.
   A protein region attached to a CDS can also carry a library design. The document projects
   it with `variableProteinFeatures` in `src/lib/regions.ts` into the same feature list,
   as a noncoding annotation in the parent's frame; never make it a second CDS.

@@ -71,6 +71,9 @@ with Unreleased's notes and leaves them where they are.
 - When a feature spans the whole plasmid, the inspector now lists features, primers and
   cut sites that cross its starting point. Deleting the whole plasmid now warns that
   features crossing the origin will be removed.
+- In the Clones table and its copied results, bases outside a variable region’s
+  pattern now keep their reference positions after an insertion or deletion.
+  Inserted bases are numbered within the insertion.
 - If a comparison exceeds the memory limit, Strandivo marks the read as incomplete
   or tells you that the feature search could not finish.
 - Long repeats that match exactly no longer appear as a large deletion and insertion.

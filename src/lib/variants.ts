@@ -9,7 +9,7 @@
 // and leaves out calls made among double peaks. Pure, so it is unit-tested.
 
 import { complementBase } from "./chromatogram.ts";
-import { codingPositions, continuesFrame, describeDifference, featureContains, featuresAt, featurePositions, frameChains, isCoding, isForward, translateCodon } from "./genetics.ts";
+import { codingPositions, describeDifference, featureContains, featuresAt, featurePositions, frameChains, isCoding, isForward, translateCodon } from "./genetics.ts";
 import { deleteRange, insertBases, replaceRange, type Range, type SeqData } from "./seqdata.ts";
 import { regionKey, type ClonePeaks } from "./mixes.ts";
 import type { CloneDifference, CloneResult, Feature } from "./types.ts";
@@ -324,8 +324,8 @@ export function cloneVariants(clone: CloneResult, reference: string, circular: b
   const proteins: { feature: string; protein: string }[] = [];
   const explained = new Set<CloneDifference>();
   // A variable region between two CDSs is read in their frame.
-  const framed = [...coding, ...regions.filter(r => !isCoding(r) && continuesFrame(r, coding))];
-  for (const chain of frameChains(framed, reference, circular)) {
+  const noncoding = regions.filter(r => !isCoding(r));
+  for (const chain of frameChains(coding, reference, circular, noncoding)) {
     const reached = chain.filter(f => {
       const positions = featurePositions(f, n);
       const read = positions.filter(isCovered).length;

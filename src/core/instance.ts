@@ -5,6 +5,8 @@
 // requests and answers are strings passed through the module's memory. No DOM, so the
 // worker (src/core/worker.ts) and tools/build-wasm.mjs, in Node, run the same code.
 
+import { checkRequestSize } from "../lib/coreLimits.ts";
+
 /** What the module exports (crates/seqcore-wasm/src/lib.rs). Pointers are 32-bit. */
 interface Exports {
   memory: WebAssembly.Memory;
@@ -39,6 +41,7 @@ export class CoreInstance {
 
   /** The answer: JSON for align and detect (`{"error": …}` for a bad request), text for catalogVersion. */
   async run(op: CoreOp, request = ""): Promise<string> {
+    checkRequestSize(request); // A rejected input leaves the instance usable.
     const e = (this.exports ??= await this.start());
     this.panic = "";
     try {

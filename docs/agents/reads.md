@@ -179,3 +179,12 @@ and CI checks that they exist.
   (`src/lib/chromatogram.ts`) keeps the four traces as `Int16Array` and drops the parser's
   `baseTraces`, which took about 90% of a read's 1.6 MB. Typed arrays become objects in
   JSON, so turn traces into plain lists before sending them to Rust.
+- **Request sizes** are checked per run. Count the reference and reads together
+  (8 MiB of sequence, including room for the two-million-base reference fixture)
+  and only trace samples actually sent (16,777,216 across all channels). That fits
+  192 traces at 16,300 points per channel, even without scores. Check before
+  expanding typed arrays in the page and again on the typed Rust request. The
+  WebAssembly JSON limit of 128 MiB allows seven bytes per signed 16-bit sample
+  including its separator, plus sequences and metadata. Keep the checks in
+  `src/lib/coreLimits.ts` and `crates/seqcore-json/` in sync. These are input
+  limits, separate from matrix memory and from the size of a file the app opens.

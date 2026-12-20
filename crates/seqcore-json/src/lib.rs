@@ -34,6 +34,10 @@ where
     Req: serde::de::DeserializeOwned,
     Res: serde::Serialize,
 {
+    // Reject oversized wire inputs before serde expands them into lists.
+    if request.len() > 128 * 1024 * 1024 {
+        return r#"{"error":"The request is too large to process (128 MiB maximum)."}"#.to_owned();
+    }
     let result = serde_json::from_str(request)
         .map_err(|e| format!("Bad request: {e}"))
         .and_then(f)

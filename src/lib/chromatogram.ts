@@ -117,9 +117,12 @@ export function peakRatios(c: Chromatogram): Float32Array {
 }
 
 /** Quality scores worth sending for alignment: present, right length, not all 0/1 placeholders. */
-export function usableQualities(c: Chromatogram): number[] {
+export function hasUsableQualities(c: Chromatogram): c is Chromatogram & { qualNums: number[] } {
   const q = c.qualNums;
-  if (!q || q.length !== c.baseCalls.length) return [];
-  if (!q.some(v => v > 1)) return [];
-  return q.map(v => Math.max(0, Math.min(255, Math.round(v))));
+  return !!q && q.length === c.baseCalls.length && q.some(v => v > 1);
+}
+
+export function usableQualities(c: Chromatogram): number[] {
+  if (!hasUsableQualities(c)) return [];
+  return c.qualNums.map(v => Math.max(0, Math.min(255, Math.round(v))));
 }

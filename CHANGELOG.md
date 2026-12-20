@@ -77,6 +77,8 @@ with Unreleased's notes and leaves them where they are.
   previous results until the reads align again.
 - Closing a file while reads are loading or aligning stops late errors and keeps the
   old tab from overwriting the reads remembered for a reopened file.
+- If a set of reads is too large to send for alignment, Strandivo explains the
+  limit and keeps the reads so you can retry with fewer of them.
 - If alignment fails after regrouping reads, you can retry with your groups intact.
   The Reads tab shows the error and clears the previous results.
 - Design primers responds faster on sequences with many repeats.

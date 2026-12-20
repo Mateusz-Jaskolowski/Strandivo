@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ReadSet } from "../sanger/readSet.ts";
+import { MAX_SEQUENCE_BYTES, MAX_TRACE_SAMPLES, MAX_REQUEST_BYTES, fitsUtf8, checkRequestSize } from "./coreLimits.ts";
 import { loadSettings } from "../settings.ts";
 
 const file = { name: "read.fa", path: "/read.fa", bytes: new TextEncoder().encode(">read\nACGT\n") };
@@ -106,6 +107,55 @@ function mockAlignment(t: import("node:test").TestContext, align: (request: { re
 const alignedTo = (name: string) => ({
   reads: [{ name, status: "aligned", differences: [] }],
   clones: [{ key: "first", reads: [0], differences: [], conflicts: [] }]
+});
+
+test("wire limits count UTF-8 bytes, including surrogate pairs", () => {
+  for (const text of ["", "plain", "é", "Δ→🌍", "\ud800", "a\udc00"]) {
+    const n = new TextEncoder().encode(text).length;
+    assert.ok(fitsUtf8(text, n));
+    assert.ok(!fitsUtf8(text, n - 1));
+  }
+  // The code-unit check must reject this before encoding or copying the string.
+  assert.throws(() => checkRequestSize("x".repeat(MAX_REQUEST_BYTES + 1)), /too large/);
+});
+
+test("the reference and all reads share a limit and a smaller retry succeeds", async t => {
+  const ref = reference();
+  const reads = new ReadSet(() => ref);
+  let sent = 0;
+  mockAlignment(t, async () => alignedTo(String(++sent)));
+  await reads.addFiles([file]);
+  ref.sequence = "N".repeat(MAX_SEQUENCE_BYTES - 3);
+  await reads.run();
+  assert.match(reads.failure ?? "", /8 MiB/);
+  assert.equal(reads.summary(), null);
+  assert.equal(reads.reads.length, 1);
+  assert.equal(sent, 1);
+  ref.sequence = "N".repeat(MAX_SEQUENCE_BYTES - 4);
+  await reads.run();
+  assert.equal(reads.failure, null);
+  assert.equal(sent, 2);
+});
+
+test("count all transmitted channels before expanding a trace and omit scored traces", async t => {
+  const reads = new ReadSet(reference);
+  let sent = 0;
+  mockAlignment(t, async () => alignedTo(String(++sent)));
+  await reads.addFiles([file]);
+  const trace = new Int16Array(MAX_TRACE_SAMPLES / 4 + 1);
+  Object.defineProperty(trace, Symbol.iterator, { value: () => { throw new Error("expanded a trace"); } });
+  const chromatogram = {
+    aTrace: trace, cTrace: trace, gTrace: trace, tTrace: trace,
+    baseCalls: ["A"], basePos: [0], qualNums: [1]
+  };
+  reads.reads = [{ ...reads.reads[0], chromatogram }];
+  await reads.run();
+  assert.match(reads.failure ?? "", /trace data/);
+  assert.equal(sent, 1);
+  reads.reads = [{ ...reads.reads[0], chromatogram: { ...chromatogram, qualNums: [30] } }];
+  await reads.run();
+  assert.equal(reads.failure, null);
+  assert.equal(sent, 2);
 });
 
 for (const fails of [false, true]) {

@@ -7,7 +7,8 @@
 
 import { alignReads, type AlignReadInput, type PickedFile } from "../platform.ts";
 import { parseReadFile } from "../doc/fileio.ts";
-import { cleanBaseCalls, peakRatios, usableQualities } from "../lib/chromatogram.ts";
+import { MAX_SEQUENCE_BYTES, MAX_TRACE_SAMPLES } from "../lib/coreLimits.ts";
+import { cleanBaseCalls, hasUsableQualities, peakRatios, usableQualities } from "../lib/chromatogram.ts";
 import { clonePeaks, type ClonePeaks } from "../lib/mixes.ts";
 import { guessClones, type CloneGuess } from "../lib/clones.ts";
 import type { Drop } from "../lib/readDrag.ts";
@@ -356,6 +357,22 @@ export class ReadSet {
     if (!this.failure && this.stale && this.runningVersion !== this.version) await this.run();
   }
 
+  /** Check the whole batch before expanding even the first trace into number arrays.
+   * Each base call becomes one ASCII character. Scored traces stay in the page. */
+  private checkInputSize(referenceLength: number) {
+    let bases = referenceLength;
+    let samples = 0;
+    for (const r of this.reads) {
+      const c = r.chromatogram;
+      bases += c ? c.baseCalls.length : r.sequence.length;
+      if (bases > MAX_SEQUENCE_BYTES) throw new Error("The reference and reads together exceed 8 MiB. Try a smaller set.");
+      if (c && !hasUsableQualities(c)) {
+        samples += c.aTrace.length + c.cTrace.length + c.gTrace.length + c.tTrace.length;
+        if (samples > MAX_TRACE_SAMPLES) throw new Error("Too much trace data to align at once. Try fewer reads.");
+      }
+    }
+  }
+
   private input(r: LoadedRead): AlignReadInput {
     const c = r.chromatogram;
     if (!c) return { name: r.name, sequence: r.sequence, qualities: r.qualities ?? [], peakPositions: [], traces: null, clone: this.cloneKey(r), hasTrace: false };
@@ -399,6 +416,7 @@ export class ReadSet {
     this.emit();
     try {
       const n = ref.sequence.length;
+      this.checkInputSize(n);
       const regions = variableFeatures(ref.features);
       const startedAt = performance.now();
       const response = await alignReads({

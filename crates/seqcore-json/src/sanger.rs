@@ -225,7 +225,30 @@ fn clone_dto(c: CloneResult) -> CloneResultDto {
     }
 }
 
+// The desktop shell supplies typed inputs directly. Check both paths before
+// building the reference index or converting reads into core data.
+fn check_size(req: &AlignRequest, max_bases: usize, max_samples: usize) -> Result<(), String> {
+    let mut bases = req.reference.len();
+    let mut samples = 0usize;
+    for read in &req.reads {
+        bases = bases.saturating_add(read.sequence.len());
+        if let Some(t) = &read.traces {
+            for channel in [&t.a, &t.c, &t.g, &t.t] {
+                samples = samples.saturating_add(channel.len());
+            }
+        }
+    }
+    if bases > max_bases {
+        return Err("The reference and reads together exceed 8 MiB. Try a smaller set.".into());
+    }
+    if samples > max_samples {
+        return Err("Too much trace data to align at once. Try fewer reads.".into());
+    }
+    Ok(())
+}
+
 pub fn align(req: AlignRequest) -> Result<AlignResponse, String> {
+    check_size(&req, 8 * 1024 * 1024, 16 * 1024 * 1024)?;
     let mut params = Params {
         circular: req.circular,
         ..Params::default()
@@ -323,4 +346,23 @@ pub fn align(req: AlignRequest) -> Result<AlignResponse, String> {
         })
         .collect();
     Ok(AlignResponse { reads, clones })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn budgets_include_the_reference_and_all_channels_across_reads() {
+        let req: AlignRequest = serde_json::from_value(serde_json::json!({
+            "reference": "NN", "circular": false,
+            "reads": [
+                {"name": "one", "sequence": "NN", "traces": {"a": [0], "c": [0], "g": [0], "t": [0]}},
+                {"name": "two", "sequence": "N", "traces": {"a": [], "c": [], "g": [], "t": [0, 1]}}
+            ]
+        })).unwrap();
+        assert!(check_size(&req, 5, 6).is_ok());
+        assert!(check_size(&req, 4, 6).unwrap_err().contains("reference"));
+        assert!(check_size(&req, 5, 5).unwrap_err().contains("trace"));
+    }
 }

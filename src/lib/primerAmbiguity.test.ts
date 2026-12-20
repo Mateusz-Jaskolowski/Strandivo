@@ -14,6 +14,28 @@ const replace = (s: string, i: number, c: string) => s.slice(0, i) + c + s.slice
 const ambiguous = replace(exact, 15, "N");
 const own = { start: 0, end: 23, strand: 1 as const };
 
+test("DS08 reports one location for both strands while keeping each directional match", () => {
+  const bases = "TTTAAATTTAAATTTAAA";
+  const template = "CGC" + bases + "GCG";
+  for (const circular of [false, true]) {
+    const text = circular ? template.slice(12) + template.slice(0, 12) : template;
+    const start = circular ? 15 : 3;
+    const end = circular ? 8 : 20;
+    const site = { start, end, strand: 1 as const };
+    const alignment = alignPrimer({ ...site, bases }, text);
+    const report = primerReport(bases, alignment, text, circular, null, site);
+    assert.deepEqual(report.siteList.map(s => [s.start, s.end, s.strand]), [[start, end, 1], [start, end, -1]]);
+    assert.equal(report.sites, 2);
+    assert.equal(countBindingSites(bases, text, circular), 2);
+    assert.equal(report.siteSummary, "1 location, both strands");
+    assert.ok(report.checks.some(c => c.level === "warn" && c.text === "1 location, both strands."));
+  }
+  const repeated = primerReport(bases, bases.length, template + template, false);
+  assert.equal(repeated.siteSummary, "2 locations (4 matches)");
+  const possible = primerReport(bases, bases.length, template.replace("T", "N"), false);
+  assert.equal(possible.siteSummary, "1 location, both strands (2 possible matches)");
+});
+
 test("A02 keeps all 24 positions and reports one possible site with or without an annotation", () => {
   const alignment = alignPrimer({ ...own, bases: ambiguous }, exact);
   assert.equal(alignment.paired, 24);
@@ -63,6 +85,7 @@ test("possible sites do not move a stored primer or displace a definite match", 
   const report = primerReport(exact, 24, text, false);
   assert.equal(report.sites, 2);
   assert.equal(report.possibleSites, 1);
+  assert.equal(report.siteSummary, "2 locations (1 definite match, 1 possible)");
   assert.ok(report.checks.some(c => c.text.includes("1 possible")));
   assert.equal(placeEdited({ ...own, end: 5 }, ambiguous, exact, false), null);
   assert.equal(placeEdited(own, ambiguous, exact, false)?.how, "kept");
@@ -81,6 +104,7 @@ test("a stored site missed by the search keeps its uncertainty and is counted on
   const report = primerReport(bases, alignment, exact, false, null, own);
   assert.equal(report.siteList.length, 0);
   assert.equal(report.sites, 1);
+  assert.equal(report.siteSummary, "1 possible site");
   assert.equal(report.possibleSites, 1);
   assert.ok(report.checks.some(c => c.short === "Possible site"));
 });

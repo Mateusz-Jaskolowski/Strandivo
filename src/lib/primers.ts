@@ -677,11 +677,17 @@ export interface PrimerCheck {
   text: string;
 }
 
-export function bindingSiteSummary(total: number, possible: number): string {
+/** Opposite strands at the same span are two matches at one location, even across the origin. */
+export function bindingSiteSummary(matches: readonly PrimerSite[], possible: number): string {
+  const total = matches.length;
+  if (!total) return "0 sites";
+  if (total === 1) return possible ? "1 possible site" : "1 site";
+  const locations = new Set(matches.map(s => `${s.start}:${s.end}`)).size;
+  const where = locations === 1 ? "1 location, both strands" : `${locations} locations`;
+  if (!possible) return locations === 1 || locations === total ? where : `${where} (${total} matches)`;
   const definite = total - possible;
-  if (!possible) return total === 1 ? "1 site" : `${total} sites`;
-  if (!definite) return possible === 1 ? "1 possible site" : `${possible} possible sites`;
-  return `${definite} definite ${definite === 1 ? "site" : "sites"}, ${possible} possible`;
+  if (!definite) return `${where} (${possible} possible matches)`;
+  return `${where} (${definite} definite ${definite === 1 ? "match" : "matches"}, ${possible} possible)`;
 }
 
 export interface PrimerReport {
@@ -701,6 +707,7 @@ export interface PrimerReport {
   /** Total including possible sites and a stored site missed by the search. */
   sites: number;
   possibleSites: number;
+  siteSummary: string;
   /** Primary binding sites found by `findBindingSites`, each with matched length and local Tm. */
   siteList: BindingSite[];
   /** Shorter exact contiguous 3′ off-target matches whose Tm meets the relative threshold. */
@@ -745,6 +752,7 @@ export function primerReport(bases: string, binds: number | PrimerAlignment, tem
   const ownMissed = !!site && !!a && (a.arms[0]?.length ?? 0) >= OWN_SITE_ARM && !siteList.some(s => s.strand === site.strand && threePrime(s) === threePrime(site));
   const sites = siteList.length + (ownMissed ? 1 : 0);
   const possibleSites = siteList.filter(s => s.possible).length + (ownMissed && a && possibleMatch(a, seq, template) ? 1 : 0);
+  const siteSummary = bindingSiteSummary(ownMissed ? [...siteList, site] : siteList, possibleSites);
   const partialSites = template && sites > 0 ? findPartialOffTargetSites(seq, template, circular, siteList, tm, site) : [];
   const checks: PrimerCheck[] = [];
   const ok = (text: string, short = "OK") => checks.push({ level: "ok", short, text });
@@ -796,8 +804,8 @@ export function primerReport(bases: string, binds: number | PrimerAlignment, tem
   if (template) {
     if (sites === 0) warn("No site", "Doesn't bind this sequence.");
     else if (possibleSites) {
-      warn(possibleSites === 1 ? "Possible site" : "Possible sites", `${bindingSiteSummary(sites, possibleSites)}. Ambiguous bases make binding uncertain.`);
-    } else if (sites > 1) warn(`${sites} sites`, `Binds ${sites} places in this sequence.`);
+      warn(possibleSites === 1 ? "Possible site" : "Possible sites", `${siteSummary}. Ambiguous bases make binding uncertain.`);
+    } else if (sites > 1) warn(`${sites} matches`, `${siteSummary}.`);
     else ok("Binds once in this sequence");
   }
 
@@ -822,9 +830,9 @@ export function primerReport(bases: string, binds: number | PrimerAlignment, tem
   if (tailSites.length) {
     const [first] = tailSites;
     const at = `${INTEGER.format(first.start + 1)}–${INTEGER.format(first.end + 1)}`;
-    const more = tailSites.length > 1 ? ` and ${tailSites.length === 2 ? "one other place" : `${tailSites.length - 1} other places`}` : "";
+    const more = tailSites.length > 1 ? ` (plus ${tailSites.length === 2 ? "one other match" : `${tailSites.length - 1} other matches`})` : "";
     if (first.possible) warn("Possible tail match", `${first.length} bases of the 5′ tail may also match at ${at}${more}.`);
     else warn("Tail binds", `${first.length} bases of the 5′ tail also match this sequence at ${at}${more}, so the primer may prime there as well.`);
   } else if (template && tail.length >= MIN_TAIL_MATCH) ok("The 5′ tail matches nothing else here");
-  return { length: seq.length, binding, tail, tm, tmFull, arms, mismatches: a?.substitutions ?? 0, insertions: a?.insertions ?? 0, deletions: a?.deletions ?? 0, gc, sites, possibleSites, siteList, partialSites, tailSites, checks };
+  return { length: seq.length, binding, tail, tm, tmFull, arms, mismatches: a?.substitutions ?? 0, insertions: a?.insertions ?? 0, deletions: a?.deletions ?? 0, gc, sites, possibleSites, siteSummary, siteList, partialSites, tailSites, checks };
 }

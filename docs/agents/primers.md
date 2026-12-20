@@ -268,7 +268,9 @@ and CI checks that they exist.
   position and use the same compatibility rule as `basesMatch` in `src/lib/primerAlign.ts`.
   A match that relies on an ambiguous letter on either side is possible. Count it
   in both search and reports, including a stored site only once per strand and 3′
-  position. List definite sites first. A single possible match cannot move an edited
+  position. List definite sites first. For display, matches on opposite strands with
+  the same start and end share one location. Keep both matches for site selection,
+  pairing and design scoring. A single possible match cannot move an edited
   primer automatically. For a new sequence with only possible matches, preview one
   until the user chooses a site. Only definite matches add automatic product predictions
   or assembly annotations. A product from explicitly chosen sites carries a warning

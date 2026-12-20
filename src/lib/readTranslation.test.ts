@@ -6,9 +6,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { layoutAlignment, type AlignedTrack, type AlignmentLayout } from "./alignLayout.ts";
-import { continuesFrame, frameChains, useAmberSuppression } from "./genetics.ts";
+import { frameChains, useAmberSuppression } from "./genetics.ts";
 import { indelColumns, translateTrack, type ReadFrame, type TranslationOptions } from "./readTranslation.ts";
-import type { Chromatogram, Difference, ReadResult } from "./types.ts";
+import type { Chromatogram, Difference, Feature, ReadResult } from "./types.ts";
 
 // ATG GCT AAA GAT TGG CTG GAA CCG TAT CAT TAA, with flanks of 6.
 const CDS = "ATGGCTAAAGATTGGCTGGAACCGTATCATTAA";
@@ -256,6 +256,7 @@ test("a read reaching the feature on bad bases doesn't read on", () => {
 });
 
 test("a variable region carries on a neighbouring CDS's frame", () => {
+  const continuesFrame = (region: Feature, coding: Feature[]) => frameChains(coding, "A".repeat(150), false, [region]).flat().includes(region);
   const fr1 = { start: 0, end: 74, strand: 1 };
   const fr2 = { start: 105, end: 146, strand: 1 };
   const region = { start: 75, end: 104, strand: 1 };
@@ -266,6 +267,37 @@ test("a variable region carries on a neighbouring CDS's frame", () => {
   assert.ok(!continuesFrame({ start: 80, end: 91, strand: 1 }, [fr1, fr2]), "touches neither");
   assert.ok(!continuesFrame({ start: 30, end: 41, strand: 1 }, [fr1]), "already inside a CDS");
   assert.ok(!continuesFrame({ ...region, strand: -1 }, [fr1, fr2]), "runs the other way");
+});
+
+test("variable regions join at coding ends across the origin only on circles, on either strand", () => {
+  const ref = "A".repeat(30);
+  for (const strand of [1, -1]) {
+    const cds = { start: 21, end: 29, strand };
+    const region = { start: 0, end: 8, strand };
+    assert.deepEqual(frameChains([cds], ref, true, [region]), [strand === 1 ? [cds, region] : [region, cds]]);
+    assert.deepEqual(frameChains([cds], ref, false, [region]), [[cds]]);
+    const wrap = { start: 27, end: 5, strand };
+    const adjacent = { start: 6, end: 14, strand };
+    assert.deepEqual(frameChains([wrap], ref, true, [adjacent]), [strand === 1 ? [wrap, adjacent] : [adjacent, wrap]]);
+    assert.deepEqual(frameChains([adjacent], ref, true, [wrap]), [strand === 1 ? [wrap, adjacent] : [adjacent, wrap]]);
+  }
+});
+
+test("frame continuity counts joined parts from the first whole codon", () => {
+  const ref = "A".repeat(42);
+  const region = { start: 30, end: 38 };
+  const joined = { start: 0, end: 29, locations: [{ start: 0, end: 9 }, { start: 20, end: 29 }] };
+  assert.deepEqual(frameChains([joined], ref, false, [region]), [[joined]], "20 bases, despite a 30-base span");
+  const partial = { ...joined, codonStart: 3 };
+  assert.deepEqual(frameChains([partial], ref, false, [region]), [[partial, region]], "18 coding bases");
+  assert.deepEqual(frameChains([partial], ref.slice(0, 27) + "TAA" + ref.slice(30), false, [region]), [[partial]], "terminal stop");
+  const skipped = { ...region, end: 39, codonStart: 2 };
+  assert.deepEqual(frameChains([partial, skipped], ref, false), [[partial], [skipped]], "a skipped base separates the coding ends");
+  const gap = { start: 10, end: 18 };
+  const neighbour = { start: 1, end: 9 };
+  assert.deepEqual(frameChains([joined, neighbour], ref, false, [gap]), [[joined], [neighbour, gap]], "an intron is not part of the CDS");
+  const outer = { start: 0, end: 29 };
+  assert.deepEqual(frameChains([outer, neighbour], ref, false, [gap]), [[outer], [neighbour]], "a contained region has its own CDS");
 });
 
 test("features that touch in whole codons share a frame, in reading order", () => {

@@ -312,6 +312,26 @@ test("a frameshift in a region between two CDSs counts, and a stop there too", (
   assert.deepEqual(same.proteins.map(p => p.feature), ["FR1", "cdr1", "FR2", "cdr2", "FR3", "cdr3", "FR4"]);
 });
 
+test("an insertion between coding features still shifts the frame after a partial first codon", () => {
+  const ref = "A".repeat(30);
+  const c = clone([ins(10, "C")], [[0, ref.length]]);
+  c.pieces[0].gappedReference = ref.slice(0, 10) + "-" + ref.slice(10);
+  c.pieces[0].gappedConsensus = ref.slice(0, 10) + "C" + ref.slice(10);
+  for (const strand of [1, -1]) {
+    const first = strand === 1 ? { start: 0, end: 9 } : { start: 10, end: 19 };
+    const whole = strand === 1 ? { start: 1, end: 9 } : { start: 10, end: 18 };
+    const next = strand === 1 ? { start: 10, end: 18 } : { start: 1, end: 9 };
+    const check = (span: Feature) => cloneVariants(c, ref, false, [
+      { ...span, strand, type: "CDS", name: "first" },
+      { ...next, strand, type: "CDS", name: "next" }
+    ]);
+    const v = check({ ...first, codonStart: 2 });
+    assert.deepEqual(v.flags, ["frameshift"]);
+    assert.deepEqual(v.mutations.map(m => [m.feature, m.kind]), [["next", "frameshift"]]);
+    assert.deepEqual(v.mutations, check(whole).mutations);
+  }
+});
+
 test("where two features meet, an indel belongs to their frame", () => {
   const inserted = libVariants(libClone([{ start: 2201, end: 2201, bases: `A${LIB[2201]}` }]), {});
   assert.deepEqual(inserted.flags, ["frameshift"]);

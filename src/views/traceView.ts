@@ -13,7 +13,7 @@ import type { DocContext } from "../doc/context.ts";
 import { selectedRanges } from "../lib/selection.ts";
 import { firstAtOrAfter, refPosAtColumn, stackInLanes, type AlignedTrack, type AlignmentLayout } from "../lib/alignLayout.ts";
 import { peakRatios } from "../lib/chromatogram.ts";
-import { continuesFrame, frameChains } from "../lib/genetics.ts";
+import { frameChains } from "../lib/genetics.ts";
 import { DOUBLE_PEAK } from "../lib/mixes.ts";
 import { nameParts, sharedPrefix } from "../lib/readNames.ts";
 import { indelColumns, translateTrack, type ReadFrame, type ReadTranslation } from "../lib/readTranslation.ts";
@@ -389,8 +389,8 @@ export class TraceView {
     this.aaLanes = 0;
     if (d.sequence.length !== L.columnOf.length - 1) return [];
     const coding = d.features.filter(isCds);
-    const regions = d.features.filter(f => !isCds(f) && designOf(f.notes) && continuesFrame(f, coding));
-    const found = [...frameChains([...coding, ...regions], d.sequence, d.circular), ...(orf ? [[orf]] : [])]
+    const regions = d.features.filter(f => !isCds(f) && designOf(f.notes));
+    const found = [...frameChains(coding, d.sequence, d.circular, regions), ...(orf ? [[orf]] : [])]
       .map(chain => {
         const lists = chain.map(f => codons(f, d.sequence));
         return { chain, lists, marks: lists.flat().filter(c => c.lo <= c.hi) }; // those across the origin aren't drawn

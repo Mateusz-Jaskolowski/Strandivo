@@ -85,14 +85,15 @@ and CI checks that they exist.
   each), and follows the CDS's direction, on a reverse CDS right to left. In a variable
   region or over Ns any clear good
   base counts, so a CDR annotated as its own CDS is translated from the read. A variable
-  region that isn't a CDS but touches one in whole codons (`continuesFrame`) gets a frame
-  too, as CDR3 often is a `variation` between two frameworks. Features that touch in one
-  frame (`frameChains` in `src/lib/genetics.ts`: same direction, whole codons, the first
-  not ending in a stop) are one frame, here and in `cloneVariants`: a frameshift runs on
-  through them, an indel at their seam counts, and codons still number in each feature. An
-  indel only
-  counts if the clone is confident of it (`cloneCalls` in `src/views/readsView.ts`); others
-  leave the frame alone and get a tick, so one miscalled base doesn't redo the row.
+  region outside a CDS can carry on its frame, as CDR3 often is a `variation` between
+  two frameworks. Both the alignment and `cloneVariants` use `frameChains` in
+  `src/lib/genetics.ts`. Count only the ordered coding bases after `/codon_start`.
+  Both features must have whole codons in the same direction, the first must end
+  without a stop, and their coding ends must touch, across the origin only on a circle.
+  A frameshift runs on through them, an indel at their seam counts, and codons still
+  number in each feature. Only confident indels count (`cloneCalls` in
+  `src/views/readsView.ts`). Others leave the frame alone and get a tick, so one
+  miscalled base doesn't redo the row.
   The consensus reports deletions in separate runs on either side of the origin.
   `indelColumns` rejects a run outside the reference. The final entry of `columnOf`
   marks the end of the row and cannot stand for a deleted base.

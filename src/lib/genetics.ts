@@ -95,38 +95,38 @@ export function featureContains(f: Feature, seqLength: number, pos: number): boo
 export const isCoding = (f: Feature) => (f.type || "").toUpperCase() === "CDS";
 
 /**
- * Whether a variable region that isn't annotated as coding carries on a CDS's frame: it
- * touches one that runs the same way, both in whole codons, and isn't already inside one.
- * Libraries are often annotated this way, as a CDS per framework with CDRs between them.
+ * Group adjacent coding features in reading order. A noncoding variable region can
+ * carry on a neighbouring CDS's frame, unless a CDS already covers it. Decide this
+ * with the same coding ends and stop rule used to join the chain.
  */
-export function continuesFrame(region: Feature, coding: Feature[]): boolean {
-  const whole = (f: Feature) => (f.end - f.start + 1) % 3 === 0;
-  if (region.start > region.end || !whole(region)) return false;
-  if (coding.some(c => c.start <= region.start && c.end >= region.end)) return false;
-  return coding.some(c => isForward(c) === isForward(region) && whole(c) && (c.end + 1 === region.start || region.end + 1 === c.start));
-}
-
-/**
- * The features grouped by the frame they share, each group in reading order: one runs on
- * into the next when they touch, go the same way, are whole codons and the first doesn't
- * end in a stop. A frameworks-and-CDRs annotation is then one protein, and a frameshift in
- * one part carries on through the rest. Most features are a group of their own.
- */
-export function frameChains<T extends Feature>(features: T[], reference: string, circular: boolean): T[][] {
+export function frameChains<T extends Feature>(coding: T[], reference: string, circular: boolean, regions: T[] = []): T[][] {
   const n = reference.length;
-  const spans = features.map(f => featurePositions(f, n));
-  const whole = (i: number) => spans[i].length > 0 && spans[i].length % 3 === 0;
-  const endsInStop = (i: number) => {
-    const codon = spans[i].slice(-3).map(p => (isForward(features[i]) ? reference[p].toUpperCase() : complement(reference[p]))).join("");
-    return translateCodon(codon) === "*";
+  const span = (f: T) => {
+    const positions = codingPositions(f, n);
+    const forward = isForward(f);
+    const whole = positions.length > 0 && positions.length % 3 === 0;
+    const first = whole ? positions[0] : null;
+    let after: number | null = null;
+    if (whole) {
+      const codon = positions.slice(-3).map(p => (forward ? reference[p].toUpperCase() : complement(reference[p]))).join("");
+      const end = positions[positions.length - 1] + (forward ? 1 : -1);
+      if (translateCodon(codon) !== "*" && (circular || (end >= 0 && end < n))) after = (end + n) % n;
+    }
+    return { f, positions, forward, first, after };
   };
+  type Span = ReturnType<typeof span>;
+  const joins = (a: Span, b: Span) => a.forward === b.forward && a.after !== null && a.after === b.first;
+  const cds = coding.map(span);
+  const adjacent = regions.map(span).filter(r =>
+    cds.some(c => joins(c, r) || joins(r, c)) &&
+    !cds.some(c => r.positions.every(p => featureContains(c.f, n, p)))
+  );
+  const spans = [...cds, ...adjacent];
   const next = new Map<number, number>();
   const taken = new Set<number>();
-  features.forEach((f, i) => {
-    if (!whole(i) || endsInStop(i)) return;
-    const after = spans[i][spans[i].length - 1] + (isForward(f) ? 1 : -1);
-    if (!circular && (after < 0 || after >= n)) return;
-    const j = features.findIndex((g, k) => k !== i && !taken.has(k) && whole(k) && isForward(g) === isForward(f) && spans[k][0] === (after + n) % n);
+  spans.forEach((s, i) => {
+    if (s.after === null) return;
+    const j = spans.findIndex((g, k) => k !== i && !taken.has(k) && joins(s, g));
     if (j < 0) return;
     next.set(i, j);
     taken.add(j);
@@ -137,15 +137,15 @@ export function frameChains<T extends Feature>(features: T[], reference: string,
     const chain: T[] = [];
     for (let i: number | undefined = first; i !== undefined && !seen.has(i); i = next.get(i)) {
       seen.add(i);
-      chain.push(features[i]);
+      chain.push(spans[i].f);
     }
     chains.push(chain);
   };
-  features.forEach((_, i) => {
+  spans.forEach((_, i) => {
     if (!taken.has(i)) walk(i);
   });
   // Around a whole plasmid every feature follows another.
-  features.forEach((_, i) => {
+  spans.forEach((_, i) => {
     if (!seen.has(i)) walk(i);
   });
   return chains;

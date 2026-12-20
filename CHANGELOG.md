@@ -42,6 +42,9 @@ with Unreleased's notes and leaves them where they are.
   Sequencing, Plasmid info, and Updates and privacy, so each kind of setting is one click
   away instead of down a long page. It opens at the tab you used last, and the links to a
   setting from the Info and Reads tabs open the tab that has it.
+- Reads now catches frameshifts between adjoining coding features even when the
+  first starts with a partial codon. Variable regions can also share a reading
+  frame across the origin of a circular sequence.
 - When the reference is longer than 250,000 bases, an insertion or deletion
   no longer shifts the peaks used to check for mixed clones.
 - Error messages and other notices move out of the way of the buttons at the bottom

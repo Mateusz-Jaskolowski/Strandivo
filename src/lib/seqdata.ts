@@ -7,6 +7,7 @@
 // Coordinates are 0-based and inclusive, like GenBank's 1-based ranges minus one. On a
 // circular sequence a range may cross the origin, in which case start > end.
 
+import { complement, dnaUpper, reverseComplement } from "./dna.ts";
 import { codingPositions, codonOffset, featurePositions } from "./genetics.ts";
 import { carryRegions } from "./regions.ts";
 import type { DnaMethylation } from "./methylation.ts";
@@ -167,22 +168,7 @@ export function basesIn(sequence: string, r: Range): string {
 
 // ---------- bases ----------
 
-const COMPLEMENT: Record<string, string> = {
-  A: "T", T: "A", G: "C", C: "G", U: "A", R: "Y", Y: "R", S: "S", W: "W", K: "M", M: "K", B: "V", V: "B", D: "H", H: "D", N: "N",
-  a: "t", t: "a", g: "c", c: "g", u: "a", r: "y", y: "r", s: "s", w: "w", k: "m", m: "k", b: "v", v: "b", d: "h", h: "d", n: "n"
-};
-
-export function complement(s: string): string {
-  let out = "";
-  for (const c of s) out += COMPLEMENT[c] ?? c;
-  return out;
-}
-
-export function reverseComplement(s: string): string {
-  let out = "";
-  for (let i = s.length - 1; i >= 0; i--) out += COMPLEMENT[s[i]] ?? s[i];
-  return out;
-}
+export { complement, reverseComplement };
 
 /** Characters accepted as DNA when typing or pasting (IUPAC codes). */
 export const DNA_CHARS = /[ACGTURYSWKMBDHVN]/i;
@@ -221,7 +207,7 @@ export function basesFromText(text: string): PastedBases {
   }
   const kept = lines.filter(l => !/^\s*[>;]/.test(l)).join("\n");
   const stray = [...new Set((kept.match(/[^\WACGTURYSWKMBDHVN\d_]/gi) ?? []).map(c => c.toUpperCase()))].slice(0, 5);
-  const bases = stray.length ? "" : cleanBases(kept).toUpperCase().replace(/U/g, "T");
+  const bases = stray.length ? "" : dnaUpper(cleanBases(kept));
   // Whitespace, position numbers and skipped header lines are how sequences are written,
   // so only anything else is worth telling the user about.
   const dropped = stray.length ? 0 : kept.replace(/[\s\d]/g, "").length - bases.length;

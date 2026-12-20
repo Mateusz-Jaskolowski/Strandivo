@@ -5,6 +5,7 @@
 // the origin) stacked under one reference, with the lookups the drawing code needs.
 // Pure functions, so they can be unit-tested with plain Node.
 
+import { asDna } from "./dna.ts";
 import { orientChromatogram } from "./chromatogram.ts";
 import { columnOfReferencePosition, rowSpan, stackAlignments } from "./msa.ts";
 import type { Chromatogram, ReadResult, TraceKey } from "./types.ts";
@@ -87,7 +88,7 @@ export function layoutAlignment(reference: string, results: ReadResult[], reads:
   }
   let stacked;
   try {
-    stacked = stackAlignments(reference, pieces.map(p => p.row));
+    stacked = stackAlignments(asDna(reference), pieces.map(p => p.row));
   } catch {
     return { error: "The alignment couldn't be drawn; the table lists every difference." };
   }
@@ -98,7 +99,7 @@ export function layoutAlignment(reference: string, results: ReadResult[], reads:
 
   const oriented = new Map<number, Chromatogram | null>();
   const tracks: AlignedTrack[] = pieces.map((p, t) => {
-    const row = stacked.rows[t];
+    const row = asDna(stacked.rows[t]);
     const r = results[p.result];
     if (!oriented.has(p.result)) {
       const c = reads[p.result]?.chromatogram;

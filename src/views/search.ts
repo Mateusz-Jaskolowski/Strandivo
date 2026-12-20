@@ -4,12 +4,13 @@
 // Toolbar search: finds bases (on both strands, across the origin) or features, primers
 // and enzymes by name, and selects the result.
 
+import { findBases } from "../lib/findBases.ts";
 import { h } from "../ui/dom.ts";
 import { iconSvg } from "../ui/icons.ts";
 import { allCutSites, cutSites } from "../doc/analysis.ts";
 import type { DocContext } from "../doc/context.ts";
 import type { Focus } from "../doc/store.ts";
-import { reverseComplement, type Range } from "../lib/seqdata.ts";
+import type { Range } from "../lib/seqdata.ts";
 import { fmt, fmtRange } from "../ui/format.ts";
 
 const MAX_HITS = 200;
@@ -20,19 +21,6 @@ interface Hit {
   range: Range;
   focus: Focus | null;
   kind: "bases" | "feature" | "primer" | "cutsite";
-}
-
-const IUPAC: Record<string, string> = { R: "[AG]", Y: "[CT]", S: "[GC]", W: "[AT]", K: "[GT]", M: "[AC]", B: "[CGT]", D: "[AGT]", H: "[ACT]", V: "[ACG]", N: "[ACGT]" };
-
-function baseRegex(q: string): RegExp {
-  return new RegExp(
-    q
-      .toUpperCase()
-      .split("")
-      .map(c => IUPAC[c] ?? c)
-      .join(""),
-    "g"
-  );
 }
 
 export class Search {
@@ -94,7 +82,6 @@ export class Search {
 
   private find(q: string): Hit[] {
     const d = this.ctx.store.data;
-    const n = d.sequence.length;
     const hits: Hit[] = [];
     const lower = q.toLowerCase();
     const named = (name: string) => name.toLowerCase().includes(lower);
@@ -112,25 +99,9 @@ export class Search {
           focus: { kind: "cutsite", id: c.id },
           kind: "cutsite"
         });
-    // U is typed for RNA and read as T, as the sequence is written in DNA.
-    const dna = q.replace(/\s+/g, "").replace(/U/gi, "T");
-    if (dna.length >= 3 && /^[ACGTRYSWKMBDHVN]+$/i.test(dna)) {
-      const text = d.circular ? d.sequence + d.sequence.slice(0, dna.length - 1) : d.sequence;
-      const upper = text.toUpperCase();
-      const add = (re: RegExp, strand: string) => {
-        re.lastIndex = 0;
-        let m: RegExpExecArray | null;
-        while ((m = re.exec(upper)) && hits.length < MAX_HITS) {
-          const start = m.index;
-          if (start >= n) break;
-          const end = (start + dna.length - 1) % n;
-          hits.push({ label: fmtRange(start + 1, end + 1), meta: strand, range: { start, end }, focus: null, kind: "bases" });
-          re.lastIndex = m.index + 1;
-        }
-      };
-      add(baseRegex(dna), "bases · top strand");
-      const rc = reverseComplement(dna.toUpperCase());
-      if (rc !== dna.toUpperCase()) add(baseRegex(rc), "bases · bottom strand");
+    for (const { start, end, strand } of findBases(d.sequence, d.circular, q, MAX_HITS - hits.length)) {
+      const meta = strand === 1 ? "bases · top strand" : "bases · bottom strand";
+      hits.push({ label: fmtRange(start + 1, end + 1), meta, range: { start, end }, focus: null, kind: "bases" });
     }
     return hits;
   }

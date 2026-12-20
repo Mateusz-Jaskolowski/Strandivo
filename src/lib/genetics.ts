@@ -4,6 +4,7 @@
 // What a difference does to the features it falls in: coding consequences and coverage.
 // Pure functions so they can be tested with plain Node.
 
+import { complementBase, dnaUpper } from "./dna.ts";
 import type { Difference, Feature, ReadResult } from "./types.ts";
 
 const BASES = "TCAG";
@@ -22,7 +23,7 @@ export function useAmberSuppression(on: boolean) {
 export const amberSuppressed = () => amberAsQ;
 
 export function translateCodon(codon: string): string {
-  const c = codon.toUpperCase().replace(/U/g, "T");
+  const c = dnaUpper(codon);
   if (c.length !== 3) return "?";
   if (amberAsQ && c === "TAG") return "Q";
   let idx = 0;
@@ -40,9 +41,6 @@ const THREE: Record<string, string> = {
   "*": "Stop", X: "Xaa"
 };
 export const threeLetter = (aa: string) => THREE[aa] ?? aa;
-
-const COMP: Record<string, string> = { A: "T", T: "A", G: "C", C: "G" };
-const complement = (b: string) => COMP[b.toUpperCase()] ?? "N";
 
 export function isForward(f: Feature): boolean {
   if (typeof f.forward === "boolean") return f.forward;
@@ -108,7 +106,7 @@ export function frameChains<T extends Feature>(coding: T[], reference: string, c
     const first = whole ? positions[0] : null;
     let after: number | null = null;
     if (whole) {
-      const codon = positions.slice(-3).map(p => (forward ? reference[p].toUpperCase() : complement(reference[p]))).join("");
+      const codon = positions.slice(-3).map(p => (forward ? dnaUpper(reference[p]) : complementBase(reference[p]))).join("");
       const end = positions[positions.length - 1] + (forward ? 1 : -1);
       if (translateCodon(codon) !== "*" && (circular || (end >= 0 && end < n))) after = (end + n) % n;
     }
@@ -171,8 +169,8 @@ export function consequenceIn(f: Feature, d: Difference, reference: string, alon
   const positions = codingPositions(f, n);
   const forward = isForward(f);
   const baseAt = (p: number) => {
-    const b = reference[p].toUpperCase();
-    return forward ? b : complement(b);
+    const b = dnaUpper(reference[p]);
+    return forward ? b : complementBase(b);
   };
 
   if (d.kind === "substitution") {
@@ -184,11 +182,11 @@ export function consequenceIn(f: Feature, d: Difference, reference: string, alon
     const codonPos = positions.slice(codonStart, codonStart + 3);
     const refCodon = codonPos.map(baseAt).join("");
     const readAt = new Map<number, string>();
-    for (const o of alongside) if (o.kind === "substitution" && o.readBases.length === 1 && codonPos.includes(o.refPos)) readAt.set(o.refPos, o.readBases.toUpperCase());
-    readAt.set(d.refPos, d.readBases.toUpperCase());
+    for (const o of alongside) if (o.kind === "substitution" && o.readBases.length === 1 && codonPos.includes(o.refPos)) readAt.set(o.refPos, dnaUpper(o.readBases));
+    readAt.set(d.refPos, dnaUpper(d.readBases));
     const altCodon = codonPos.map(p => {
       const b = readAt.get(p);
-      return b === undefined ? baseAt(p) : forward ? b : complement(b);
+      return b === undefined ? baseAt(p) : forward ? b : complementBase(b);
     }).join("");
     const a = translateCodon(refCodon);
     const b = translateCodon(altCodon);

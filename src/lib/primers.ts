@@ -11,9 +11,10 @@
 // polymerases (polymerases.ts): SantaLucia (1998) at 1 M Na⁺ and the whole primer
 // concentration, then Owczarzy et al. (2004)'s salt correction for the buffer's salt.
 
+import { dnaUpper, reverseComplement } from "./dna.ts";
 import { alignPrimer, hasChanges, type PrimerAlignment, type PrimerOp } from "./primerAlign.ts";
 import { annealingRuleText, annealingTemp as nebAnnealing, DEFAULT_POLYMERASE, nebPolymerase } from "./polymerases.ts";
-import { reverseComplement, type SeqPrimer } from "./seqdata.ts";
+import type { SeqPrimer } from "./seqdata.ts";
 
 export interface TmConditions {
   /** Monovalent cations, mM. */
@@ -130,9 +131,9 @@ const BRESLAUER: Record<string, [number, number]> = {
 /** Monovalent salt plus Mg²⁺ not bound by dNTPs as its sodium equivalent, in M. */
 const sodiumEquivalent = (c: TmConditions) => (c.monovalent + 120 * Math.sqrt(Math.max(0, c.divalent - c.dntp))) / 1000;
 
-/** Melting temperature in °C, or null if the sequence has non-ACGT bases or is too short. */
+/** Melting temperature in °C, or null for ambiguous bases or fewer than two bases. */
 export function meltingTemp(seq: string, c: TmSettings = current): number | null {
-  const s = seq.toUpperCase();
+  const s = dnaUpper(seq);
   if (s.length < 2 || /[^ACGT]/.test(s)) return null;
   const gc = s.length - s.replace(/[GC]/g, "").length;
   const wallace = 2 * (s.length - gc) + 4 * gc;
@@ -223,7 +224,7 @@ export function gcContent(seq: string): number {
 
 /** Longest run of one base, e.g. 4 for "GAAAAC". */
 export function longestRun(seq: string): number {
-  const s = seq.toUpperCase();
+  const s = dnaUpper(seq);
   let best = s.length ? 1 : 0;
   let cur = 1;
   for (let i = 1; i < s.length; i++) {
@@ -235,8 +236,8 @@ export function longestRun(seq: string): number {
 
 /** Longest stretch at the 3′ end of `a` that can pair with any part of `b` (b written 5′→3′). */
 export function threePrimeComplementarity(a: string, b: string): number {
-  const x = a.toUpperCase();
-  const target = reverseComplement(b.toUpperCase());
+  const x = dnaUpper(a);
+  const target = reverseComplement(dnaUpper(b));
   let best = 0;
   for (let k = 1; k <= x.length; k++) {
     if (target.includes(x.slice(-k))) best = k;
@@ -259,7 +260,7 @@ export function crossDimer(a: string, b: string): number {
 
 /** G or C in the last 2 bases, and not more than 3 G/C in the last 5. */
 export function hasGoodClamp(seq: string): boolean {
-  const s = seq.toUpperCase();
+  const s = dnaUpper(seq);
   const gcIn = (t: string) => Array.from(t).filter(ch => ch === "G" || ch === "C").length;
   return gcIn(s.slice(-2)) > 0 && gcIn(s.slice(-5)) <= 3;
 }
@@ -323,8 +324,8 @@ export function countBindingSites(primer: string, template: string, circular: bo
 }
 
 function scanBindingSites(primer: string, template: string, circular: boolean, minAnneal: number, sites?: BindingSite[]): number {
-  const p = primer.toUpperCase().replace(/[^ACGT]/g, "");
-  const t = template.toUpperCase();
+  const p = dnaUpper(primer).replace(/[^ACGT]/g, "");
+  const t = dnaUpper(template);
   const n = t.length;
   if (p.length < Math.min(minAnneal, 8) || !n) return 0;
   const k = Math.min(minAnneal, p.length);
@@ -415,8 +416,8 @@ export function findPartialOffTargetSites(
   primaryTm: number | null,
   ownSite?: PrimerSite | null
 ): PartialBindingSite[] {
-  const p = primer.toUpperCase().replace(/[^ACGT]/g, "");
-  const t = template.toUpperCase();
+  const p = dnaUpper(primer).replace(/[^ACGT]/g, "");
+  const t = dnaUpper(template);
   const n = t.length;
   if (p.length < PARTIAL_SITE_SEED || !n) return [];
   const k = PARTIAL_SITE_SEED;
@@ -537,9 +538,9 @@ const INTEGER = new Intl.NumberFormat("en-US");
  * from the vector — is a second site nothing else looks for.
  */
 export function tailMatches(tail: string, template: string, circular: boolean, min = MIN_TAIL_MATCH): TailMatch[] {
-  const t = template.toUpperCase();
+  const t = dnaUpper(template);
   const n = t.length;
-  const clean = tail.toUpperCase().replace(/[^ACGT]/g, "");
+  const clean = dnaUpper(tail).replace(/[^ACGT]/g, "");
   if (clean.length < min || !n) return [];
   // A circular template is searched across its origin, so a match there is found once.
   const text = circular ? t + t.slice(0, Math.min(n, clean.length)) : t;
@@ -712,7 +713,7 @@ export function primerReport(bases: string, binds: number | PrimerAlignment, tem
     // The bases the Tm comes from (a primer with changes: its 3′ arm) are not all A, C, G or T,
     // or are fewer than two. Say which, as "other bases" would mislead for the second.
     const basis = a ? tmBases(a) : binding;
-    if (/[^ACGT]/i.test(basis)) warn("Not ACGT", "Contains bases other than A, C, G and T, so the Tm can't be calculated.");
+    if (/[^ACGT]/.test(dnaUpper(basis))) warn("Not ACGT", "Contains bases other than A, C, G and T, so the Tm can't be calculated.");
     else if (changed) warn("Short 3′ arm", `The 3′ arm has ${basis ? "1 base" : "no bases"}, so the Tm can't be calculated.`);
     else warn("Few bases pair", `${basis ? "Only 1 base pairs" : "No bases pair"} with the template, so the Tm can't be calculated.`);
   } else if (tm < 52) warn("Low Tm", `${changed ? "The 3′ arm's Tm" : "Tm"} is ${tm.toFixed(1)} °C — below 52 °C may anneal poorly.`);

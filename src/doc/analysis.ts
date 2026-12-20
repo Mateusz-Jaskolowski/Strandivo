@@ -4,6 +4,7 @@
 // Things computed from the document for drawing: feature colours, cut sites, codons.
 // Results are cached on the sequence so redraws stay cheap.
 
+import { complementBase } from "../lib/dna.ts";
 import { extraKey, sourceEnzymes, rescanSites, scanSites, selectSites, type CutSite, type EnzymeOptions, type SiteHit } from "../lib/enzymes.ts";
 import { methylationKey } from "../lib/methylation.ts";
 import { amberSuppressed, codingPositions, translateCodon } from "../lib/genetics.ts";
@@ -263,9 +264,6 @@ export function codons(f: SeqFeature, sequence: string): Codon[] {
   codonCache.set(f, { seq: sequence, amber: amberSuppressed(), codons: out });
   return out;
 }
-
-const COMP: Record<string, string> = { A: "T", T: "A", G: "C", C: "G", a: "t", t: "a", g: "c", c: "g" };
-const complementBase = (b: string) => COMP[b] ?? "N";
 
 /** Protein sequence of a CDS. */
 export function protein(f: SeqFeature, sequence: string): string {

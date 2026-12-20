@@ -12,6 +12,7 @@
 // ones still cut, with a note. CpG methylation, which E. coli doesn't make, is only listed
 // for each enzyme (`enzymeMethylation`).
 
+import { dnaUpper, reverseComplement } from "./dna.ts";
 import { METHYL_DIRECTED, REBASE_METHYLATION } from "./rebaseEnzymes.ts";
 import { findStrain } from "./strains.ts";
 
@@ -115,9 +116,6 @@ export interface SiteSpot {
   forward: boolean;
 }
 
-// Ambiguity codes too, so a site such as BsaWI's WCCGGW is seen to read the same on both strands.
-const COMPLEMENT: Record<string, string> = { A: "T", C: "G", G: "C", T: "A", R: "Y", Y: "R", S: "S", W: "W", K: "M", M: "K", B: "V", V: "B", D: "H", H: "D", N: "N" };
-const revcomp = (s: string) => [...s].reverse().map(c => COMPLEMENT[c] ?? "N").join("");
 const IUPAC: Record<string, string> = { A: "A", C: "C", G: "G", T: "T", R: "AG", Y: "CT", S: "CG", W: "AT", K: "GT", M: "AC", B: "CGT", D: "AGT", H: "ACT", V: "ACG", N: "ACGT" };
 
 /** Bases read either side of a site: enough for a GATC or CCWGG reaching into it. */
@@ -133,7 +131,7 @@ const QUICK = { dam: /GATC/, dcm: /CC[AT]GG/ };
 const PALINDROMES = new Map<string, boolean>();
 function palindromic(site: string): boolean {
   let p = PALINDROMES.get(site);
-  if (p === undefined) PALINDROMES.set(site, (p = site.toUpperCase() === revcomp(site.toUpperCase())));
+  if (p === undefined) PALINDROMES.set(site, (p = site.toUpperCase() === reverseComplement(site.toUpperCase())));
   return p;
 }
 
@@ -148,8 +146,8 @@ function frameOf(sequence: string, circular: boolean, at: SiteSpot): string {
   if (from >= 0 && to <= n) s = sequence.slice(from, to);
   else
     for (let p = from; p < to; p++) s += circular ? sequence[((p % n) + n) % n] : p >= 0 && p < n ? sequence[p] : "N";
-  s = s.toUpperCase();
-  return at.forward ? s : revcomp(s);
+  s = dnaUpper(s);
+  return at.forward ? s : reverseComplement(s);
 }
 
 /** The site's bases a methylase marks, as "t5 b0" (top strand's, then bottom strand's, each in order). */
@@ -216,7 +214,7 @@ export function siteMethylation(sequence: string, circular: boolean, at: SiteSpo
   let frames: string[] | null = null;
   const framesOf = () => {
     const frame = frameOf(sequence, circular, at);
-    return palindromic(at.site) ? [frame, revcomp(frame)] : [frame];
+    return palindromic(at.site) ? [frame, reverseComplement(frame)] : [frame];
   };
   const effects: MethylationEffect[] = [];
   for (const methylase of ["dam", "dcm"] as const) {

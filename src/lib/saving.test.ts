@@ -1114,3 +1114,18 @@ ORIGIN
     }
   });
 }
+
+test("DNA analysis leaves imported U intact through GenBank save and reopen", async () => {
+  const doc = await reopen(`LOCUS       probe 12 bp DNA linear
+FEATURES             Location/Qualifiers
+     CDS             complement(1..3)
+                     /label="probe"
+ORIGIN
+        1 uucgaauucaaa
+//
+`);
+  const { sequence, features } = doc.data;
+  assert.equal(sequence, "uucgaauucaaa");
+  assert.equal(protein(features[0], sequence), "E");
+  assert.equal((await reopen(save(doc))).data.sequence, sequence);
+});

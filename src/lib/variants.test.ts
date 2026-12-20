@@ -255,6 +255,15 @@ const libFeatures = (marks: Partial<Record<keyof typeof VHH, Feature["variable"]
   Object.entries(VHH).map(([k, f]) => (marks[k as keyof typeof VHH] ? { ...f, variable: marks[k as keyof typeof VHH] } : f));
 const libVariants = (c: CloneResult, marks: Partial<Record<keyof typeof VHH, Feature["variable"]>>) => cloneVariants(c, LIB, true, libFeatures(marks));
 
+test("clone results agree when U replaces T in the reference or consensus", () => {
+  const c = libClone([{ start: 2171, end: 2200, bases: A01_CDR1 }]);
+  const features = libFeatures({ cdr1: ANY });
+  const expected = cloneVariants(c, LIB, true, features);
+  assert.deepEqual(cloneVariants(c, LIB.replaceAll("T", "u"), true, features), expected);
+  c.pieces[0].gappedConsensus = c.pieces[0].gappedConsensus.replaceAll("T", "U");
+  assert.deepEqual(cloneVariants(c, LIB, true, features), expected);
+});
+
 test("a variable region's bases are the clone's contents, not mutations", () => {
   const c = libClone([{ start: 2171, end: 2200, bases: A01_CDR1 }]);
   // Unmarked, the stuffer's replacement reads as a row of mutations.

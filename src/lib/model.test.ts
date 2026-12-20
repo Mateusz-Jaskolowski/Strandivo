@@ -441,6 +441,12 @@ test("binding sites of mutagenic primers take in their 5′ arm", () => {
   // Six template bases skipped.
   const del = at(1000, 1014) + at(1021, 1038);
   assert.deepEqual(sites(del), [[1000, 1038, 1, 33, 0, 0, 6]]);
+  // Ambiguity in the arm beyond a gap must not shorten that arm or move the gap.
+  for (const bases of [ins, del]) {
+    const ambiguous = bases.slice(0, 4) + "N" + bases.slice(5);
+    assert.deepEqual(sites(ambiguous), sites(bases));
+    assert.ok(findBindingSites(ambiguous, seq, true)[0].possible);
+  }
   // On the other strand.
   assert.deepEqual(sites(reverseComplement(sub)), [[1000, 1032, -1, 33, [...site.slice(15, 18)].filter(c => c !== "T").length, 0, 0]]);
   assert.equal(changesText({ mismatches: 3, insertions: 0, deletions: 0 }), "3 bases changed");

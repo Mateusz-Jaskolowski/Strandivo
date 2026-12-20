@@ -12,7 +12,7 @@
 // concentration, then Owczarzy et al. (2004)'s salt correction for the buffer's salt.
 
 import { dnaUpper, reverseComplement } from "./dna.ts";
-import { alignPrimer, hasChanges, type PrimerAlignment, type PrimerOp } from "./primerAlign.ts";
+import { alignPrimer, basesMatch, hasChanges, type PrimerAlignment, type PrimerOp } from "./primerAlign.ts";
 import { annealingRuleText, annealingTemp as nebAnnealing, DEFAULT_POLYMERASE, nebPolymerase } from "./polymerases.ts";
 import type { SeqPrimer } from "./seqdata.ts";
 
@@ -266,6 +266,8 @@ export function hasGoodClamp(seq: string): boolean {
 }
 
 export interface BindingSite {
+  /** At least one paired position needs an ambiguous letter to match. */
+  possible: boolean;
   /** Range on the template the primer pairs with, from its 5′-most paired base to its 3′ end. */
   start: number;
   end: number;
@@ -305,8 +307,34 @@ const MAX_CHANGE = 6;
 /** Bases that must pair beyond a change for the primer's 5′ part to count as binding, not as a tail. */
 const MIN_ARM = 10;
 
+const AMBIGUOUS = /[RYSWKMBDHVN]/i;
+const LETTERS = [..."ACGTRYSWKMBDHVN"];
+const INVALID = /[^ACGTRYSWKMBDHVN]/;
+// Both inputs have already been normalised to DNA. Build fixed character classes
+// from the alignment rule, including codes on the template side.
+const MATCHES = new Map(LETTERS.map(p => [p, "[" + LETTERS.filter(t => basesMatch(p, t)).join("") + "]"]));
+
+/** Overlapping occurrences. Keep the literal search for ordinary DNA. */
+function* matchingStarts(text: string, word: string, ambiguousTemplate: boolean) {
+  if (!ambiguousTemplate && !AMBIGUOUS.test(word)) {
+    for (let i = text.indexOf(word); i >= 0; i = text.indexOf(word, i + 1)) yield i;
+    return;
+  }
+  const pattern = new RegExp([...word].map(c => MATCHES.get(c)).join(""), "g");
+  let m: RegExpExecArray | null;
+  while ((m = pattern.exec(text))) {
+    yield m.index;
+    pattern.lastIndex = m.index + 1;
+  }
+}
+
+// A letter in a tail, a gap or a deliberate mismatch is not evidence for a match.
+export function possibleMatch(a: PrimerAlignment, primer: string, template: string): boolean {
+  return a.ops.some(o => o.kind === "match" && (AMBIGUOUS.test(primer[o.i]) || AMBIGUOUS.test(template[o.pos])));
+}
+
 /**
- * Where a primer binds: sites where at least `minAnneal` bases at its 3′ end match exactly
+ * Where a primer binds: sites where at least `minAnneal` bases at its 3′ end are compatible
  * (the 3′ end has to anneal for extension), extended towards the 5′ end while bases match.
  * The extension also crosses a change of up to 6 bases when at least 10 bases pair beyond
  * it, as a mutagenic primer's 5′ arm does; a chance match of 10 bases is about one in a
@@ -315,7 +343,8 @@ const MIN_ARM = 10;
 export function findBindingSites(primer: string, template: string, circular: boolean, minAnneal = 15): BindingSite[] {
   const sites: BindingSite[] = [];
   scanBindingSites(primer, template, circular, minAnneal, sites);
-  return sites;
+  // Callers that offer the first site should prefer a definite match.
+  return sites.sort((a, b) => Number(a.possible) - Number(b.possible));
 }
 
 /** Use the same search for counts and reports. Only build details when requested. */
@@ -324,24 +353,26 @@ export function countBindingSites(primer: string, template: string, circular: bo
 }
 
 function scanBindingSites(primer: string, template: string, circular: boolean, minAnneal: number, sites?: BindingSite[]): number {
-  const p = dnaUpper(primer).replace(/[^ACGT]/g, "");
+  const p = dnaUpper(primer);
   const t = dnaUpper(template);
   const n = t.length;
-  if (p.length < Math.min(minAnneal, 8) || !n) return 0;
+  if (!p || minAnneal < 1 || p.length < Math.min(minAnneal, 8) || INVALID.test(p)) return 0;
   const k = Math.min(minAnneal, p.length);
+  if (k > n) return 0;
+  const ambiguousTemplate = AMBIGUOUS.test(t);
   const seed = p.slice(-k);
   const text = circular ? t + t.slice(0, p.length) : t;
-  const seen = new Set<string>();
+  let count = 0;
   // Primer bases counted from the 3′ end (0 = the 3′ base).
   const pAt = (q: number) => p[p.length - 1 - q];
 
   const scan = (needle: string, strand: 1 | -1) => {
-    let from = 0;
-    for (;;) {
-      const i = text.indexOf(needle, from);
-      if (i < 0) break;
-      from = i + 1;
-      if (i >= n) continue;
+    for (const i of matchingStarts(text, needle, ambiguousTemplate)) {
+      if (i >= n) break;
+      // Each seed starts once per strand and fixes a distinct 3′ position.
+      // Extending the other end cannot change the count.
+      count++;
+      if (!sites) continue;
       // The template base opposite primer base q, read on the primer's strand, counted from
       // the site's 3′ end: leftwards from i+k-1 for a forward primer, rightwards from i for
       // a reverse one. Empty past the end of a linear sequence or once round a circular one.
@@ -356,19 +387,20 @@ function scanBindingSites(primer: string, template: string, circular: boolean, m
         for (let x = 0; x < count; x++) {
           if (qp + x >= p.length) return false;
           const c = tAt(qt + x);
-          if (!c || c !== pAt(qp + x)) return false;
+          if (!c || !basesMatch(c, pAt(qp + x))) return false;
         }
         return true;
       };
       let qp = k;
       let qt = k;
       const extend = () => {
-        while (qp < p.length && tAt(qt) && tAt(qt) === pAt(qp)) {
+        while (qp < p.length && basesMatch(tAt(qt), pAt(qp))) {
           qp++;
           qt++;
         }
       };
       extend();
+      const contiguous = qp;
       // Cross a change if a whole arm pairs beyond it: the smallest change first, and a
       // substitution before an indel of the same size.
       while (qp < p.length) {
@@ -388,17 +420,21 @@ function scanBindingSites(primer: string, template: string, circular: boolean, m
       }
       const start = strand === 1 ? (((i + k - qt) % n) + n) % n : i % n;
       const end = strand === 1 ? (i + k - 1) % n : (i + qt - 1) % n;
-      const key = `${strand}:${start}:${end}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      if (!sites) continue;
-      const a = alignPrimer({ start, end, strand, bases: p }, t);
-      sites.push({ start, end, strand, length: a.binding.length, mismatches: a.substitutions, insertions: a.insertions, deletions: a.deletions, tm: bindingTm(a) });
+      // A fully paired stretch already has the best alignment. Avoid building
+      // alignment matrices at every position of a highly ambiguous sequence.
+      if (contiguous === qp) {
+        const binding = p.slice(-qp);
+        const possible = AMBIGUOUS.test(binding) || (ambiguousTemplate && AMBIGUOUS.test(text.slice(start, start + qt)));
+        sites.push({ start, end, strand, possible, length: qp, mismatches: 0, insertions: 0, deletions: 0, tm: meltingTemp(binding) });
+        continue;
+      }
+      const a = alignPrimer({ start, end, strand, bases: primer }, template);
+      sites.push({ start, end, strand, possible: possibleMatch(a, primer, template), length: a.binding.length, mismatches: a.substitutions, insertions: a.insertions, deletions: a.deletions, tm: bindingTm(a) });
     }
   };
   scan(seed, 1);
   scan(reverseComplement(seed), -1);
-  return seen.size;
+  return count;
 }
 
 /**
@@ -416,12 +452,13 @@ export function findPartialOffTargetSites(
   primaryTm: number | null,
   ownSite?: PrimerSite | null
 ): PartialBindingSite[] {
-  const p = dnaUpper(primer).replace(/[^ACGT]/g, "");
+  const p = dnaUpper(primer);
   const t = dnaUpper(template);
   const n = t.length;
-  if (p.length < PARTIAL_SITE_SEED || !n) return [];
+  if (p.length < PARTIAL_SITE_SEED || n < PARTIAL_SITE_SEED) return [];
   const k = PARTIAL_SITE_SEED;
   const seed = p.slice(-k);
+  if (/[^ACGT]/.test(seed)) return [];
   const text = circular ? t + t.slice(0, p.length) : t;
   const minTm = primaryTm !== null ? Math.max(PARTIAL_SITE_MIN_TM, primaryTm - PARTIAL_SITE_TM_DROP) : PARTIAL_SITE_MIN_TM;
   const threePrimeKey = (s: PrimerSite) => `${s.strand}:${s.strand === 1 ? s.end : s.start}`;
@@ -448,7 +485,7 @@ export function findPartialOffTargetSites(
         return strand === 1 ? c : reverseComplement(c);
       };
       let q = k;
-      while (q < p.length && tAt(q) && tAt(q) === pAt(q)) q++;
+      while (q < p.length && /[ACGT]/.test(pAt(q)) && tAt(q) === pAt(q)) q++;
       // Any hit of 15+ exact 3′ bases is a primary site (already skipped when primarySites came from findBindingSites).
       if (q >= 15) continue;
       const tm = meltingTemp(p.slice(p.length - q));
@@ -497,8 +534,8 @@ function fitsWholeSite(previous: Pick<SeqPrimer, "start" | "end" | "strand">, ba
  * primer may skip far more template than its own length, and `findBindingSites` crosses a
  * change of six bases at most, so typing a larger deletion would otherwise move the site
  * onto the 3′ arm alone and leave the 5′ arm hanging off it as a tail that appears to prime
- * somewhere else. Failing that the sequence is searched for, and a primer that binds
- * nowhere or in several places keeps the site it has (null), as it did before.
+ * somewhere else. Failing that, move it only to a single definite match with no
+ * other possible sites. Returning null leaves the existing placement alone.
  */
 export function placeEdited(
   previous: Pick<SeqPrimer, "start" | "end" | "strand">,
@@ -508,13 +545,14 @@ export function placeEdited(
 ): Placement | null {
   if (fitsWholeSite(previous, bases, template)) return { start: previous.start, end: previous.end, strand: previous.strand, how: "kept" };
   const sites = findBindingSites(bases, template, circular);
-  if (sites.length !== 1) return null;
+  if (sites.length !== 1 || sites[0].possible) return null;
   const [s] = sites;
   return { start: s.start, end: s.end, strand: s.strand, how: "found" };
 }
 
 /** A stretch of a primer's 5′ tail that also occurs in the template. */
 export interface TailMatch {
+  possible?: true;
   /** Where it lies on the template's top strand. */
   start: number;
   end: number;
@@ -540,8 +578,9 @@ const INTEGER = new Intl.NumberFormat("en-US");
 export function tailMatches(tail: string, template: string, circular: boolean, min = MIN_TAIL_MATCH): TailMatch[] {
   const t = dnaUpper(template);
   const n = t.length;
-  const clean = dnaUpper(tail).replace(/[^ACGT]/g, "");
-  if (clean.length < min || !n) return [];
+  const clean = dnaUpper(tail);
+  if (min < 1 || clean.length < min || n < min || INVALID.test(clean)) return [];
+  const ambiguousTemplate = AMBIGUOUS.test(t);
   // A circular template is searched across its origin, so a match there is found once.
   const text = circular ? t + t.slice(0, Math.min(n, clean.length)) : t;
   const out: TailMatch[] = [];
@@ -551,30 +590,31 @@ export function tailMatches(tail: string, template: string, circular: boolean, m
     // then grown both ways; a window inside a longer match is dropped below.
     // Many windows grow into the same span. Only the longest at each start
     // can survive containment. Keep ends exclusive and unwrapped until output.
-    const ends = new Map<number, number>();
+    const ends = new Map<number, { end: number; possible: boolean }>();
     let furthest = 0;
     for (let w = 0; w + min <= needle.length; w++) {
-      let from = 0;
-      for (;;) {
-        const i = text.indexOf(needle.slice(w, w + min), from);
-        if (i < 0) break;
-        from = i + 1;
-        if (i >= n) continue;
+      for (const i of matchingStarts(text, needle.slice(w, w + min), ambiguousTemplate)) {
+        if (i >= n) break;
         let a = i;
         let b = i + min;
-        for (let k = w; k > 0 && a > 0 && text[a - 1] === needle[k - 1]; k--) a--;
-        for (let k = w + min; k < needle.length && b < text.length && text[b] === needle[k]; k++) b++;
-        if (b > (ends.get(a) ?? 0)) ends.set(a, b);
+        for (let k = w; k > 0 && a > 0 && b - a < n && basesMatch(text[a - 1], needle[k - 1]); k--) a--;
+        for (let k = w + min; k < needle.length && b < text.length && b - a < n && basesMatch(text[b], needle[k]); k++) b++;
+        const prev = ends.get(a);
+        if (!prev || b > prev.end || (prev.possible && b === prev.end)) {
+          const offset = w - i;
+          const possible = AMBIGUOUS.test(needle.slice(a + offset, b + offset)) || (ambiguousTemplate && AMBIGUOUS.test(text.slice(a, b)));
+          ends.set(a, { end: b, possible });
+        }
         if (circular) furthest = Math.max(furthest, b - n);
       }
     }
     // In start order, an earlier span contains this one if it reaches at
     // least as far. On a circle the previous turn already covers [0, b - n)
     // for each span crossing the origin, including ones we haven't visited yet.
-    for (const [a, b] of [...ends].sort(([x], [y]) => x - y)) {
+    for (const [a, { end: b, possible }] of [...ends].sort(([x], [y]) => x - y)) {
       if (b <= furthest) continue;
       furthest = b;
-      out.push({ start: a, end: (b - 1) % n, strand, length: b - a });
+      out.push({ start: a, end: (b - 1) % n, strand, length: b - a, ...(possible ? { possible: true } : {}) });
     }
   }
   return out.sort((x, y) => y.length - x.length || x.start - y.start);
@@ -637,6 +677,13 @@ export interface PrimerCheck {
   text: string;
 }
 
+export function bindingSiteSummary(total: number, possible: number): string {
+  const definite = total - possible;
+  if (!possible) return total === 1 ? "1 site" : `${total} sites`;
+  if (!definite) return possible === 1 ? "1 possible site" : `${possible} possible sites`;
+  return `${definite} definite ${definite === 1 ? "site" : "sites"}, ${possible} possible`;
+}
+
 export interface PrimerReport {
   length: number;
   /** Bases on the template (3′ part), changes included. */
@@ -651,7 +698,9 @@ export interface PrimerReport {
   insertions: number;
   deletions: number;
   gc: number;
+  /** Total including possible sites and a stored site missed by the search. */
   sites: number;
+  possibleSites: number;
   /** Primary binding sites found by `findBindingSites`, each with matched length and local Tm. */
   siteList: BindingSite[];
   /** Shorter exact contiguous 3′ off-target matches whose Tm meets the relative threshold. */
@@ -695,6 +744,7 @@ export function primerReport(bases: string, binds: number | PrimerAlignment, tem
   const threePrime = (x: PrimerSite) => (x.strand === 1 ? x.end : x.start);
   const ownMissed = !!site && !!a && (a.arms[0]?.length ?? 0) >= OWN_SITE_ARM && !siteList.some(s => s.strand === site.strand && threePrime(s) === threePrime(site));
   const sites = siteList.length + (ownMissed ? 1 : 0);
+  const possibleSites = siteList.filter(s => s.possible).length + (ownMissed && a && possibleMatch(a, seq, template) ? 1 : 0);
   const partialSites = template && sites > 0 ? findPartialOffTargetSites(seq, template, circular, siteList, tm, site) : [];
   const checks: PrimerCheck[] = [];
   const ok = (text: string, short = "OK") => checks.push({ level: "ok", short, text });
@@ -745,7 +795,9 @@ export function primerReport(bases: string, binds: number | PrimerAlignment, tem
 
   if (template) {
     if (sites === 0) warn("No site", "Doesn't bind this sequence.");
-    else if (sites > 1) warn(`${sites} sites`, `Binds ${sites} places in this sequence.`);
+    else if (possibleSites) {
+      warn(possibleSites === 1 ? "Possible site" : "Possible sites", `${bindingSiteSummary(sites, possibleSites)}. Ambiguous bases make binding uncertain.`);
+    } else if (sites > 1) warn(`${sites} sites`, `Binds ${sites} places in this sequence.`);
     else ok("Binds once in this sequence");
   }
 
@@ -771,7 +823,8 @@ export function primerReport(bases: string, binds: number | PrimerAlignment, tem
     const [first] = tailSites;
     const at = `${INTEGER.format(first.start + 1)}–${INTEGER.format(first.end + 1)}`;
     const more = tailSites.length > 1 ? ` and ${tailSites.length === 2 ? "one other place" : `${tailSites.length - 1} other places`}` : "";
-    warn("Tail binds", `${first.length} bases of the 5′ tail also match this sequence at ${at}${more}, so the primer may prime there as well.`);
+    if (first.possible) warn("Possible tail match", `${first.length} bases of the 5′ tail may also match at ${at}${more}.`);
+    else warn("Tail binds", `${first.length} bases of the 5′ tail also match this sequence at ${at}${more}, so the primer may prime there as well.`);
   } else if (template && tail.length >= MIN_TAIL_MATCH) ok("The 5′ tail matches nothing else here");
-  return { length: seq.length, binding, tail, tm, tmFull, arms, mismatches: a?.substitutions ?? 0, insertions: a?.insertions ?? 0, deletions: a?.deletions ?? 0, gc, sites, siteList, partialSites, tailSites, checks };
+  return { length: seq.length, binding, tail, tm, tmFull, arms, mismatches: a?.substitutions ?? 0, insertions: a?.insertions ?? 0, deletions: a?.deletions ?? 0, gc, sites, possibleSites, siteList, partialSites, tailSites, checks };
 }

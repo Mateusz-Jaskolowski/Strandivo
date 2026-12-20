@@ -626,7 +626,7 @@ export function planAssembly(inputs: AssemblyInput[], method: OverlapMethod, cir
   });
   // The designed primers, where they bind in full on the product.
   const primers = pieces.flatMap(p => p.primers).flatMap(p => {
-    const site = findBindingSites(p.bases, data.sequence, circular).find(s => s.strand === p.strand && s.length === p.bases.length && !s.mismatches && !s.insertions && !s.deletions);
+    const site = findBindingSites(p.bases, data.sequence, circular).find(s => !s.possible && s.strand === p.strand && s.length === p.bases.length && !s.mismatches && !s.insertions && !s.deletions);
     return site ? [{ id: newId("p"), name: p.name, start: site.start, end: site.end, strand: p.strand, bases: p.bases.toUpperCase(), notes: {}, raw: {} }] : [];
   });
   for (const r of reused) {

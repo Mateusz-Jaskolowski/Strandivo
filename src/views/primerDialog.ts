@@ -242,11 +242,12 @@ export function openPrimerDialog(ctx: DocContext, opts: PrimerDialogMode) {
         // In empty/pasted create mode, keep following any binding site that appears.
         const sites = findBindingSites(next, d.sequence, d.circular);
         const still = sites.find(s => s.strand === savedSite!.strand && threePrimeKey(s) === threePrimeKey(savedSite!));
-        savedSite = still ? { start: still.start, end: still.end, strand: still.strand } : sites[0] ? { start: sites[0].start, end: sites[0].end, strand: sites[0].strand } : null;
+        const target = still ?? sites.find(s => !s.possible);
+        savedSite = target ? { start: target.start, end: target.end, strand: target.strand } : null;
       }
     } else {
       const sites = findBindingSites(next, d.sequence, d.circular);
-      if (sites.length) savedSite = { start: sites[0].start, end: sites[0].end, strand: sites[0].strand };
+      if (sites.length && !sites[0].possible) savedSite = { start: sites[0].start, end: sites[0].end, strand: sites[0].strand };
     }
     pushHistory();
     render();
@@ -482,7 +483,7 @@ export function openPrimerDialog(ctx: DocContext, opts: PrimerDialogMode) {
         const key = `p:${siteKey(s)}`;
         seenPrimary.add(threePrimeKey(s));
         const tmStr = s.tm === null ? "—" : `${s.tm.toFixed(1)} °C`;
-        entries.push({ kind: "primary", key, site: s, label: `${where(s)} · ${s.length} bp · ${tmStr}`, length: s.length, tm: s.tm });
+        entries.push({ kind: "primary", key, site: s, label: `${s.possible ? "Possible · " : ""}${where(s)} · ${s.length} bp · ${tmStr}`, length: s.length, tm: s.tm });
       }
       if (savedSite && !seenPrimary.has(threePrimeKey(savedSite))) {
         const tmStr = report.tm === null ? "—" : `${report.tm.toFixed(1)} °C`;
@@ -640,7 +641,7 @@ export function openPrimerDialog(ctx: DocContext, opts: PrimerDialogMode) {
       previewBanner.hidden = false;
       previewBanner.className = "sv-pdlg-preview-banner sv-pdlg-banner-info";
       previewBanner.replaceChildren(
-        h("span", null, `Previewing alternative binding site ${where(site)}.`),
+        h("span", null, activeEntry.site.possible ? `Possible binding site at ${where(site)}.` : `Previewing alternative binding site ${where(site)}.`),
         h("button", {
           type: "button",
           class: "sv-btn",
@@ -869,7 +870,7 @@ export function openPrimerDialog(ctx: DocContext, opts: PrimerDialogMode) {
       );
     } else {
       previewFooter.replaceChildren(
-        h("span", { class: "sv-small sv-dim" }, entries.length > 1 ? "Use the site switcher above to return to your saved binding site and adjust ends." : "")
+        h("span", { class: "sv-small sv-dim" }, savedSite && entries.length > 1 ? "Use the site switcher above to return to your saved binding site and adjust ends." : "")
       );
     }
   };
@@ -915,7 +916,7 @@ export function openPrimerDialog(ctx: DocContext, opts: PrimerDialogMode) {
               bases = flipped;
               seqInput.value = flipped;
               const sites = findBindingSites(flipped, d.sequence, d.circular);
-              savedSite = sites[0] ? { start: sites[0].start, end: sites[0].end, strand: sites[0].strand } : null;
+              savedSite = sites[0] && !sites[0].possible ? { start: sites[0].start, end: sites[0].end, strand: sites[0].strand } : null;
               previewKey = null;
               pushHistory();
               render();

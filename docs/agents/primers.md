@@ -264,6 +264,15 @@ and CI checks that they exist.
   remembers its original picks so dragging back shrinks the span; pointer capture means
   the codon under a moving pointer comes from `elementFromPoint`, not the event's target.
   The bases of a split codon exclude introns. Keep the primer's window in place throughout.
+- **Possible binding sites**. Primary search and 5′ tail search keep every IUPAC
+  position and use the same compatibility rule as `basesMatch` in `src/lib/primerAlign.ts`.
+  A match that relies on an ambiguous letter on either side is possible. Count it
+  in both search and reports, including a stored site only once per strand and 3′
+  position. List definite sites first. A single possible match cannot move an edited
+  primer automatically. For a new sequence with only possible matches, preview one
+  until the user chooses a site. Only definite matches add automatic product predictions
+  or assembly annotations. A product from explicitly chosen sites carries a warning
+  when the pairing depends on ambiguity.
 - **Exact 3′ partial off-target sites** (`findPartialOffTargetSites` in `src/lib/primers.ts`):
   secondary priming sites where at least 8 contiguous bases at the primer's 3′ end match
   exactly (`PARTIAL_SITE_SEED`, zero internal mismatches, stopping at the first mismatch so

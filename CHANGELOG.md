@@ -16,6 +16,8 @@ with Unreleased's notes and leaves them where they are.
 
 ## Unreleased
 
+- **Primer search.** Primers with ambiguous bases such as N now keep their full length
+  in searches. You can review possible matches separately from definite ones.
 - **U in imported sequences.** Find, cut sites, primer searches, DNA melting temperatures
   and translations now read U as T on both strands. Saving keeps the original U.
 - **Preview updates.** Turn on Include preview updates in Settings → Updates and privacy

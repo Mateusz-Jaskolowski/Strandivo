@@ -4,8 +4,7 @@
 // The lab's primer library: reading and writing primer lists, a starter set of common
 // sequencing primers, and finding which library primers bind a sequence. Pure functions.
 
-import { alignPrimer } from "./primerAlign.ts";
-import { bindingTm, findBindingSites, type BindingSite } from "./primers.ts";
+import { findBindingSites, type BindingSite } from "./primers.ts";
 
 export interface LibraryPrimer {
   id: string;
@@ -186,7 +185,7 @@ export function libraryHits(library: LibraryPrimer[], sequence: string, circular
   for (const primer of library) {
     const sites = findBindingSites(primer.bases, sequence, circular);
     if (!sites.length) continue;
-    out.push({ primer, sites, tm: bindingTm(alignPrimer({ ...sites[0], bases: primer.bases }, sequence)) });
+    out.push({ primer, sites, tm: sites[0].tm });
   }
   return out.sort((a, b) => a.sites[0].start - b.sites[0].start || a.primer.name.localeCompare(b.primer.name));
 }

@@ -162,7 +162,10 @@ export function pcrProduct(template: string, circular: boolean, forward: PlacedP
 export function allProducts(template: string, circular: boolean, a: { name: string; bases: string }, b: { name: string; bases: string }, maxLength = MAX_PRODUCT): PcrProduct[] {
   const placed: PlacedPrimer[] = [];
   for (const p of a.bases === b.bases ? [a] : [a, b]) {
-    for (const s of findBindingSites(p.bases, template, circular)) placed.push({ name: p.name, bases: p.bases, start: s.start, end: s.end, strand: s.strand });
+    // Additional products need definite sites. An explicitly placed pair is checked separately.
+    for (const s of findBindingSites(p.bases, template, circular)) {
+      if (!s.possible) placed.push({ name: p.name, bases: p.bases, start: s.start, end: s.end, strand: s.strand });
+    }
   }
   const out: PcrProduct[] = [];
   for (const f of placed) {

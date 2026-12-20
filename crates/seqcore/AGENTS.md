@@ -10,6 +10,12 @@ and CI checks that they exist.
 
 ## Conventions
 
+- **Local alignment memory** is bounded per matrix. The 128 MiB limit includes the
+  traceback border and four score rows and admits the full 60,000 by 1,600 fallback.
+  A refusal leaves the read unresolved even if the other strand matched. Feature
+  detection must return an error for the whole search, since a partial list could be
+  mistaken for all the matches. The separate anchored gap limit is unchanged.
+
 - **Long reads**: a read without a trace over 1.6 kb is nanopore to the core (`align_long`
   in `crates/seqcore/src/sanger.rs`; a trace makes it Sanger, whatever its length, as raw
   Sanger reads can pass 1.4 kb): no quality trimming, and aligned along a

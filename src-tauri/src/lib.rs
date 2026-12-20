@@ -752,7 +752,7 @@ async fn detect_features(
 ) -> Result<seqcore_json::DetectResponse, String> {
     tauri::async_runtime::spawn_blocking(move || seqcore_json::detect(request))
         .await
-        .map_err(|e| format!("Feature detection failed: {e}"))
+        .map_err(|e| format!("Feature detection failed: {e}"))?
 }
 
 fn files_from_args(args: impl IntoIterator<Item = String>) -> Vec<PathBuf> {

@@ -301,3 +301,20 @@ fn empty_variable_ranges_are_no_ops_and_the_end_is_exclusive() {
     request["variable"] = json!([[0, 0], [3, 4], [4, 4], [0, 1], [7, 7]]);
     assert_eq!(align_json(&request.to_string()), expected);
 }
+
+#[test]
+fn over_budget_matrix_leaves_a_read_unresolved() {
+    let request = json!({
+        "reference": "N".repeat(60_000), "circular": false,
+        "reads": [{ "name": "large", "sequence": "N".repeat(3_000), "hasTrace": true }]
+    });
+    let answer: Value = serde_json::from_str(&align_json(&request.to_string())).unwrap();
+    let read = &answer["reads"][0];
+    assert_eq!(read["status"], "unresolved");
+    assert!(read["message"].as_str().unwrap().contains("memory limit"));
+    assert_eq!(read["segments"], json!([]));
+    assert_eq!(read["differences"], json!([]));
+    for clone in answer["clones"].as_array().unwrap() {
+        assert_eq!(clone["pieces"], json!([]));
+    }
+}

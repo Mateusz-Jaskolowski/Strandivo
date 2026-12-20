@@ -24,9 +24,9 @@ pub fn align_json(request: &str) -> String {
 }
 
 /// Detects features for a [`DetectRequest`] given as JSON and returns the
-/// [`DetectResponse`] as JSON, or `{"error": "…"}` when the request doesn't parse.
+/// [`DetectResponse`] as JSON, or `{"error": "…"}` if parsing or the search fails.
 pub fn detect_json(request: &str) -> String {
-    run(request, |req| Ok(detect(req)))
+    run(request, detect)
 }
 
 fn run<Req, Res>(request: &str, f: impl FnOnce(Req) -> Result<Res, String>) -> String

@@ -7,9 +7,13 @@
 //! that occurs twice, a part across the origin, and near-identical entries competing. A
 //! shuffled sequence only tests the false-positive floor and none of those.
 
-use seqcore::annotate::{detect, Existing, MIN_FRAGMENT_BASES, MIN_PROTEIN_IDENTITY};
+use seqcore::annotate::{Existing, Suggestion, MIN_FRAGMENT_BASES, MIN_PROTEIN_IDENTITY};
 use seqcore::parts::{parts, Molecule};
 use std::path::PathBuf;
+
+fn detect(sequence: &str, circular: bool, existing: &[Existing]) -> Vec<Suggestion> {
+    seqcore::annotate::detect(sequence, circular, existing).expect("fixture fits the matrix budget")
+}
 
 fn testdata(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata").join(name)

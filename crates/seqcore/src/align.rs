@@ -73,26 +73,50 @@ pub(crate) fn pair_score(a: u8, b: u8, sc: &Scoring) -> i32 {
 
 const NEG: i32 = i32::MIN / 4;
 
-/// Local alignment of `read` against `reference` with full traceback.
-///
-/// Memory is one byte per cell, so callers should keep `reference.len() * read.len()`
-/// in the tens of millions at most (see [`KmerIndex`] for narrowing the reference).
-pub fn local_align(reference: &[u8], read: &[u8], sc: &Scoring) -> Option<LocalAlignment> {
+// The 60,000 by 1,600 full-search fallback needs just under 92 MiB. Keep it
+// available on desktop and in WebAssembly, with room for somewhat longer inputs.
+const MAX_LOCAL_BYTES: usize = 128 * 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MatrixTooLarge;
+
+/// One traceback byte per cell and four i32 score rows, including the zero borders.
+/// The byte budget also bounds the number of cells visited.
+fn local_dimensions(n: usize, m: usize) -> Result<(usize, usize), MatrixTooLarge> {
+    let width = m.checked_add(1).ok_or(MatrixTooLarge)?;
+    let rows = n.checked_add(1).ok_or(MatrixTooLarge)?;
+    let score_rows = 4 * std::mem::size_of::<i32>();
+    if rows.checked_add(score_rows).ok_or(MatrixTooLarge)? > MAX_LOCAL_BYTES / width {
+        return Err(MatrixTooLarge);
+    }
+    Ok((width, rows * width))
+}
+
+fn buffer<T: Copy>(len: usize, value: T) -> Result<Vec<T>, MatrixTooLarge> {
+    let mut values = Vec::new();
+    values.try_reserve_exact(len).map_err(|_| MatrixTooLarge)?;
+    values.resize(len, value);
+    Ok(values)
+}
+
+/// A completed search without a match returns Ok(None). A matrix that cannot
+/// be allocated within the budget leaves the search incomplete.
+pub fn local_align(reference: &[u8], read: &[u8], sc: &Scoring) -> Result<Option<LocalAlignment>, MatrixTooLarge> {
     let n = reference.len();
     let m = read.len();
     if n == 0 || m == 0 {
-        return None;
+        return Ok(None);
     }
-    let width = m + 1;
+    let (width, cells) = local_dimensions(n, m)?;
     // Traceback byte per cell:
     //   bits 0-1: where H came from (0 = start, 1 = diagonal, 2 = E, 3 = F)
     //   bit 2:    E extended (1) or opened from H (0)
     //   bit 3:    F extended (1) or opened from H (0)
-    let mut tb = vec![0u8; (n + 1) * width];
-    let mut h_prev = vec![0i32; width];
-    let mut h_cur = vec![0i32; width];
-    let mut f_prev = vec![NEG; width];
-    let mut f_cur = vec![NEG; width];
+    let mut tb = buffer(cells, 0u8)?;
+    let mut h_prev = buffer(width, 0i32)?;
+    let mut h_cur = buffer(width, 0i32)?;
+    let mut f_prev = buffer(width, NEG)?;
+    let mut f_cur = buffer(width, NEG)?;
     let open = sc.gap_open + sc.gap_extend;
 
     let mut best = 0i32;
@@ -155,7 +179,7 @@ pub fn local_align(reference: &[u8], read: &[u8], sc: &Scoring) -> Option<LocalA
     }
 
     if best <= 0 {
-        return None;
+        return Ok(None);
     }
 
     // Traceback.
@@ -200,14 +224,14 @@ pub fn local_align(reference: &[u8], read: &[u8], sc: &Scoring) -> Option<LocalA
         }
     }
     ops.reverse();
-    Some(LocalAlignment {
+    Ok(Some(LocalAlignment {
         score: best,
         ref_start: i,
         ref_end,
         read_start: j,
         read_end,
         ops,
-    })
+    }))
 }
 
 /// Largest stretch (reference bases times read bases) [`anchored_align`] will fill in, at
@@ -536,10 +560,30 @@ mod tests {
     }
 
     #[test]
+    fn local_budget_counts_borders_and_scores_before_allocating() {
+        assert!(local_dimensions(60_000, 1_600).is_ok());
+        let last = MAX_LOCAL_BYTES / 1024 - 1 - 16;
+        assert!(local_dimensions(last, 1023).is_ok());
+        assert_eq!(local_dimensions(last + 1, 1023), Err(MatrixTooLarge));
+        assert_eq!(local_dimensions(usize::MAX, 1), Err(MatrixTooLarge));
+        assert_eq!(local_dimensions(1, usize::MAX), Err(MatrixTooLarge));
+        assert_eq!(local_dimensions(usize::MAX / 3, 5), Err(MatrixTooLarge));
+    }
+
+    #[test]
+    fn refused_matrix_is_distinct_from_no_match() {
+        let bytes = vec![0; 12_000];
+        let sc = Scoring::default();
+        assert!(matches!(local_align(&bytes, &bytes, &sc), Err(MatrixTooLarge)));
+        assert!(matches!(local_align(&[], &bytes, &sc), Ok(None)));
+        assert!(matches!(local_align(&[0], &[0], &sc), Ok(None)));
+    }
+
+    #[test]
     fn exact_substring() {
         let r = b"TTTTTTTTACGTACGGTCAGTCCATTTTTTTT";
         let q = b"ACGTACGGTCAGTCCA";
-        let a = local_align(r, q, &Scoring::default()).unwrap();
+        let a = local_align(r, q, &Scoring::default()).unwrap().unwrap();
         assert_eq!(a.ref_start, 8);
         assert_eq!(a.ref_end, 24);
         assert_eq!((a.read_start, a.read_end), (0, q.len()));
@@ -551,13 +595,13 @@ mod tests {
         let r = b"GATTACAGATTACACCCGGGTTTAAACCCGGGTTTAAAGATTACAGATTACA";
         // delete "GGG" (first occurrence) from the read
         let del = b"GATTACAGATTACACCCTTTAAACCCGGGTTTAAAGATTACAGATTACA";
-        let a = local_align(r, del, &Scoring::default()).unwrap();
+        let a = local_align(r, del, &Scoring::default()).unwrap().unwrap();
         let s = ops_string(&a.ops);
         assert_eq!(s.matches('D').count(), 3, "{s}");
         assert_eq!(s.matches('I').count(), 0, "{s}");
 
         let ins = b"GATTACAGATTACACCCGGGTTTTTAAACCCGGGTTTAAAGATTACAGATTACA";
-        let a = local_align(r, ins, &Scoring::default()).unwrap();
+        let a = local_align(r, ins, &Scoring::default()).unwrap().unwrap();
         let s = ops_string(&a.ops);
         assert_eq!(s.matches('I').count(), 2, "{s}");
         assert_eq!(s.matches('D').count(), 0, "{s}");

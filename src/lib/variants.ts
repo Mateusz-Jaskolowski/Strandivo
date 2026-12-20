@@ -351,7 +351,7 @@ export function cloneVariants(clone: CloneResult, reference: string, circular: b
   const calls: RegionCall[] = [];
   const readWhole: Feature[] = [];
   for (const f of [...regions].sort((a, b) => a.start - b.start)) {
-    const call = regionCall(clone, f, reference, coding, minQuality, peaks?.mixedRegions.has(regionKey(f)) ?? false, matchVersions);
+    const call = regionCall(clone, f, reference, circular, coding, minQuality, peaks?.mixedRegions.has(regionKey(f)) ?? false, matchVersions);
     calls.push(call);
     if (call.read === "all") readWhole.push(f);
     for (const m of call.mutations) order.set(m, Math.min(f.start, f.end));
@@ -438,7 +438,7 @@ export function degenerateCodons(f: Feature, reference: string, features: Featur
 }
 
 /** What a clone has in one variable region (see `RegionCall`). */
-function regionCall(clone: CloneResult, f: Feature, reference: string, coding: Feature[], minQuality: number, mixed: boolean, matchVersions: boolean): RegionCall {
+function regionCall(clone: CloneResult, f: Feature, reference: string, circular: boolean, coding: Feature[], minQuality: number, mixed: boolean, matchVersions: boolean): RegionCall {
   const n = reference.length;
   const name = f.name || f.type || "Region";
   const { positions, forward, cds, offset } = regionFrame(f, coding, n);
@@ -464,15 +464,31 @@ function regionCall(clone: CloneResult, f: Feature, reference: string, coding: F
     }
   }
   const inOrder = forward ? positions : [...positions].reverse();
+  // Keep the source of each consensus letter in top-strand order. A deletion
+  // counts towards coverage but contributes no letter. An insertion has no base
+  // number of its own. Its offset is counted in reference order on either strand.
+  const source: (number | { before: number; offset: number })[] = [];
   let top = "";
   let read = 0;
+  const addInsertion = (before: number) => {
+    const extra = inserted.get(before);
+    if (!extra) return;
+    top += extra;
+    for (let i = 0; i < extra.length; i++) source.push({ before, offset: i + 1 });
+    // The two edges of a region spanning a whole circle are the same boundary.
+    inserted.delete(before);
+  };
   for (const p of inOrder) {
-    top += inserted.get(p) ?? "";
+    addInsertion(p);
     const b = base.get(p);
     if (b !== undefined) read++;
-    top += b ?? "";
+    if (b) {
+      top += b;
+      source.push(p);
+    }
   }
-  top += inserted.get((inOrder[inOrder.length - 1] + 1) % n) ?? "";
+  const after = inOrder[inOrder.length - 1] + 1;
+  addInsertion(circular ? after % n : after);
   out.read = read === positions.length ? "all" : read ? "part" : "none";
   if (out.read !== "all") return out;
   const bases = forward ? top : revcomp(top);
@@ -559,7 +575,14 @@ function regionCall(clone: CloneResult, f: Feature, reference: string, coding: F
       const b = bases[i];
       const code = pattern[i % pattern.length];
       if (!"ACGT".includes(b) || (IUPAC[code] ?? 15) & IUPAC[b]) continue;
-      out.violations.push(`${b} at ${positions[Math.min(i, positions.length - 1)] + 1} not allowed by ${design.kind === "pattern" ? pattern : code}`);
+      const at = source[forward ? i : source.length - 1 - i];
+      let where: string;
+      if (typeof at === "number") where = String(at + 1);
+      else {
+        const boundary = at.before === 0 && !circular ? "before 1" : `after ${at.before || n}`;
+        where = `inserted base ${at.offset} ${boundary}`;
+      }
+      out.violations.push(`${b} at ${where} not allowed by ${design.kind === "pattern" ? pattern : code}`);
     }
   }
   return out;

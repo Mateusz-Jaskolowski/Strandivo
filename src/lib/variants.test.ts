@@ -346,6 +346,66 @@ test("a CDS ending in a stop doesn't run on into the next", () => {
   assert.deepEqual(v.proteins.map(p => p.feature), ["one", "two"]);
 });
 
+/** A variable region in a synthetic alignment, with the pattern in reading order. */
+function patternCall(gappedReference: string, gappedConsensus: string, region: Feature, pattern: string, circular = false) {
+  const reference = gappedReference.replace(/-/g, "");
+  const qualities = Array(gappedReference.length).fill(40);
+  const pieces = [{ refFrom: 0, refTo: reference.length, gappedReference, gappedConsensus, qualities, depth: [] }];
+  const f: Feature = { ...region, variable: { kind: "pattern", pattern } };
+  return cloneVariants({ ...clone([]), pieces }, reference, circular, [f]).regions[0];
+}
+
+test("pattern violations keep their reference positions after insertions and deletions on either strand", () => {
+  const region = { start: 0, end: 5 };
+  const reverse = { ...region, strand: -1 };
+  for (const [ref, cons] of [["AA-AAAA", "AAAACAA"], ["AAAAAA", "AA-CAA"]]) {
+    assert.deepEqual(patternCall(ref, cons, region, "A").violations, ["C at 4 not allowed by A"]);
+    const flip = (s: string) => [...s].reverse().join("");
+    assert.deepEqual(patternCall(flip(ref), flip(cons), reverse, "T").violations, ["G at 3 not allowed by T"]);
+  }
+});
+
+test("inserted bases have an offset at their boundary, even when the region reads backwards", () => {
+  const region = { start: 1, end: 4 };
+  const ref = "A--AAAA-A";
+  const cons = "ACGAAAATA";
+  const call = patternCall(ref, cons, region, "A");
+  assert.equal(call.bases, "CGAAAAT");
+  assert.deepEqual(call.violations, [
+    "C at inserted base 1 after 1 not allowed by A",
+    "G at inserted base 2 after 1 not allowed by A",
+    "T at inserted base 1 after 5 not allowed by A"
+  ]);
+  const reverse = patternCall(ref, cons, { ...region, strand: -1 }, "T");
+  assert.equal(reverse.bases, "ATTTTCG");
+  assert.deepEqual(reverse.violations, [
+    "A at inserted base 1 after 5 not allowed by T",
+    "C at inserted base 2 after 1 not allowed by T",
+    "G at inserted base 1 after 1 not allowed by T"
+  ]);
+});
+
+test("an insertion before the first linear base does not belong to the other end", () => {
+  const first = patternCall("-AAAAAA", "CAAAAAA", { start: 0, end: 2 }, "A");
+  assert.deepEqual(first.violations, ["C at inserted base 1 before 1 not allowed by A"]);
+  const last = patternCall("-AAAAAA", "CAAAAAA", { start: 3, end: 5 }, "A");
+  assert.equal(last.bases, "AAA");
+  assert.deepEqual(last.violations, []);
+});
+
+test("a pattern follows the clone across the origin while positions follow the reference", () => {
+  const call = patternCall("-AAAAAA", "CGTAAAT", { start: 4, end: 1 }, "AT", true);
+  assert.equal(call.bases, "ATCGT");
+  assert.deepEqual(call.violations, [
+    "C at inserted base 1 after 6 not allowed by AT",
+    "G at 1 not allowed by AT",
+    "T at 2 not allowed by AT"
+  ]);
+  const whole = patternCall("-AAAAAA", "CAAAAAA", { start: 0, end: 5 }, "A", true);
+  assert.equal(whole.bases, "CAAAAAA");
+  assert.deepEqual(whole.violations, ["C at inserted base 1 after 6 not allowed by A"]);
+});
+
 test("bases a pattern doesn't allow break the design", () => {
   // NNK at every codon of CDR2: an A as a third base is not allowed.
   const bases = "GGT".repeat(10).split("");

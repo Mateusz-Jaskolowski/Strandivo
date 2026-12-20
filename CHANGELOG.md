@@ -16,6 +16,8 @@ with Unreleased's notes and leaves them where they are.
 
 ## Unreleased
 
+- **U in imported sequences.** Find, cut sites, primer searches, DNA melting temperatures
+  and translations now read U as T on both strands. Saving keeps the original U.
 - **Preview updates.** Turn on Include preview updates in Settings → Updates and privacy
   to be offered each release candidate through the app's own updates, then the release
   itself. Previews are labelled, their notes are on GitHub, and they install the same

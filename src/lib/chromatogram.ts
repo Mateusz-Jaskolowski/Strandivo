@@ -2,21 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Re-orienting and cutting chromatograms so a read can be shown on the reference strand.
-// Pure functions (no imports) so they can be unit-tested with plain Node.
+// Pure functions so they can be unit-tested with plain Node.
 
+import { complementBase } from "./dna.ts";
 import type { Chromatogram, TraceKey } from "./types.ts";
 
-const COMPLEMENT: Record<string, string> = {
-  A: "T", T: "A", G: "C", C: "G", N: "N",
-  R: "Y", Y: "R", S: "S", W: "W", K: "M", M: "K",
-  B: "V", V: "B", D: "H", H: "D"
-};
-
-export function complementBase(b: string): string {
-  const up = b.toUpperCase();
-  const c = COMPLEMENT[up] ?? "N";
-  return b === up ? c : c.toLowerCase();
-}
+export { complementBase };
 
 /** Base calls with anything that isn't a letter replaced by N (keeps indices stable). */
 export function cleanBaseCalls(calls: string[]): string[] {

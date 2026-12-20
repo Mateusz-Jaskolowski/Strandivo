@@ -8,7 +8,7 @@
 // the clone's double peaks (`src/lib/mixes.ts`) it also says whether the clone is a mix,
 // and leaves out calls made among double peaks. Pure, so it is unit-tested.
 
-import { complementBase } from "./chromatogram.ts";
+import { complementBase, dnaUpper } from "./dna.ts";
 import { codingPositions, describeDifference, featureContains, featuresAt, featurePositions, frameChains, isCoding, isForward, translateCodon } from "./genetics.ts";
 import { deleteRange, insertBases, replaceRange, type Range, type SeqData } from "./seqdata.ts";
 import { regionKey, type ClonePeaks } from "./mixes.ts";
@@ -83,9 +83,11 @@ export interface CloneVariants {
   key: string;
 }
 
-// Keeps IUPAC codes (a parent can spell its design out) and lower case (uncertain bases).
-const complement = complementBase;
-const revcomp = (s: string) => [...s].reverse().map(complement).join("");
+function referenceBase(b: string, forward: boolean): string {
+  return forward ? dnaUpper(b) : complementBase(b.toUpperCase());
+}
+// Keep IUPAC codes and lower case (uncertain bases) in consensus calls.
+const revcomp = (s: string) => [...s].reverse().map(complementBase).join("");
 const FLAG_ORDER: CloneFlag[] = ["unaligned", "mixed", "stop", "frameshift", "design", "conflict", "poor", "partial"];
 // IUPAC codes as bit sets over A, C, G, T.
 const IUPAC: Record<string, number> = { A: 1, C: 2, G: 4, T: 8, R: 5, Y: 10, S: 6, W: 9, K: 12, M: 3, B: 14, D: 13, H: 11, V: 7, N: 15 };
@@ -171,9 +173,9 @@ function cdsChanges(chain: Feature[], reference: string, covered: (p: number) =>
   const varAt = new Set<number>();
   const varIns = new Set<number>();
   for (const d of mine) {
-    if (d.kind === "substitution") subs.set(d.refPos, d.readBases.toUpperCase());
+    if (d.kind === "substitution") subs.set(d.refPos, dnaUpper(d.readBases));
     else if (d.kind === "deletion") for (let i = 0; i < d.refBases.length; i++) dels.add((d.refPos + i) % n);
-    else ins.set(d.refPos, d.readBases.toUpperCase());
+    else ins.set(d.refPos, dnaUpper(d.readBases));
     if (!variable(d)) continue;
     if (d.kind === "insertion") varIns.add(d.refPos);
     else for (let i = 0; i < Math.max(1, d.refBases.length); i++) varAt.add((d.refPos + i) % n);
@@ -200,8 +202,8 @@ function cdsChanges(chain: Feature[], reference: string, covered: (p: number) =>
     if (i > 0 || varIns.has(before(0))) addInserted(before(i), k);
     if (varAt.has(p) || uncertain.has(p)) varCodon.add(k);
     if (dels.has(p)) continue;
-    const b = !covered(p) || uncertain.has(p) ? "N" : (subs.get(p) ?? reference[p].toUpperCase());
-    chunks[k] += forward ? b : complement(b);
+    const b = !covered(p) || uncertain.has(p) ? "N" : (subs.get(p) ?? dnaUpper(reference[p]));
+    chunks[k] += forward ? b : complementBase(b);
   }
   // And after its last base, when they belong to a variable region.
   if (codonCount) {
@@ -212,7 +214,7 @@ function cdsChanges(chain: Feature[], reference: string, covered: (p: number) =>
   const refCodon = (k: number) =>
     positions
       .slice(k * 3, k * 3 + 3)
-      .map(p => (forward ? reference[p].toUpperCase() : complement(reference[p].toUpperCase())))
+      .map(p => referenceBase(reference[p], forward))
       .join("");
   const translate = (s: string) => {
     let aa = "";
@@ -424,7 +426,7 @@ export function degenerateCodons(f: Feature, reference: string, features: Featur
   const n = reference.length;
   const { positions, forward, cds, offset } = regionFrame(f, features.filter(isCoding), n);
   if (!cds) return [];
-  const parent = positions.map(p => (forward ? reference[p].toUpperCase() : complement(reference[p].toUpperCase()))).join("");
+  const parent = positions.map(p => referenceBase(reference[p], forward)).join("");
   const pattern = designPattern(f, parent, parent.length);
   if (!pattern) return [];
   const out: DegenerateCodon[] = [];
@@ -447,7 +449,10 @@ function regionCall(clone: CloneResult, f: Feature, reference: string, circular:
 
   // The consensus by reference position: its base there (none for a missing base) and the
   // bases inserted before it, lower case where uncertain.
-  const cased = (b: string, q: number) => (q >= minQuality ? b.toUpperCase() : b.toLowerCase());
+  const cased = (b: string, q: number) => {
+    const base = dnaUpper(b);
+    return q >= minQuality ? base : base.toLowerCase();
+  };
   const base = new Map<number, string>();
   const inserted = new Map<number, string>();
   for (const piece of clone.pieces) {
@@ -494,7 +499,7 @@ function regionCall(clone: CloneResult, f: Feature, reference: string, circular:
   const bases = forward ? top : revcomp(top);
   out.bases = bases;
   const content = bases.toUpperCase();
-  const parentBase = (p: number) => (forward ? reference[p].toUpperCase() : complement(reference[p].toUpperCase()));
+  const parentBase = (p: number) => referenceBase(reference[p], forward);
 
   // Amino acids, from the codon the region starts in; X where a base is uncertain.
   const phase = offset % 3;

@@ -4,7 +4,7 @@
 // Open reading frames: from a start codon to the next stop in the same frame, on both
 // strands. Computed on the fly for drawing, never saved with the file.
 
-import { reverseComplement } from "./seqdata.ts";
+import { dnaUpper, reverseComplement } from "./dna.ts";
 
 export interface OrfOptions {
   /** Shortest ORF shown, in amino acids (the stop codon not counted). */
@@ -70,7 +70,7 @@ function scanStrand(s: string, circular: boolean, o: OrfOptions): [number, numbe
 export function findOrfs(sequence: string, circular: boolean, o: OrfOptions = DEFAULT_ORF_OPTIONS): Orf[] {
   const n = sequence.length;
   if (n < 6) return [];
-  const top = sequence.toUpperCase();
+  const top = dnaUpper(sequence);
   const out: Orf[] = [];
   for (const [start, length] of scanStrand(top, circular, o)) {
     const end = (start + length - 1) % n;

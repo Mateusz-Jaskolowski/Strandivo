@@ -4,6 +4,7 @@
 // Restriction sites: the enzymes REBASE lists as sold (src/lib/rebaseEnzymes.ts, built by
 // tools/build-enzymes.mjs), found with the site search from TeselaGen's sequence-utils.
 
+import { asDna, complement, reverseComplement } from "./dna.ts";
 import { getCutsitesFromSequence, type RestrictionEnzyme } from "@teselagen/sequence-utils";
 import { REBASE_ENZYMES, SUPPLIERS } from "./rebaseEnzymes.ts";
 import { methylationKey, siteMethylation, type DnaMethylation, type SiteMethylation } from "./methylation.ts";
@@ -91,7 +92,6 @@ interface Enzyme extends RestrictionEnzyme {
 }
 
 const BASES: Record<string, string> = { a: "a", c: "c", g: "g", t: "t", r: "ag", y: "ct", s: "cg", w: "at", k: "gt", m: "ac", b: "cgt", d: "agt", h: "act", v: "acg", n: "acgt" };
-const COMPLEMENT: Record<string, string> = { a: "t", c: "g", g: "c", t: "a", r: "y", y: "r", s: "s", w: "w", k: "m", m: "k", b: "v", v: "b", d: "h", h: "d", n: "n" };
 /**
  * What each letter of a site matches in a sequence: every code standing for some of its
  * bases, as TeselaGen's own list had it (R matches A, G and R; N matches any letter).
@@ -108,7 +108,7 @@ const ENZYMES = new Map<string, Enzyme>(
   REBASE_ENZYMES.trim().split("\n").map(line => {
     const [name, notation, written, top, bottom, bothSides, suppliers] = line.split("\t");
     const site = written.toLowerCase();
-    const reverse = [...site].reverse().map(c => COMPLEMENT[c]).join("");
+    const reverse = reverseComplement(site);
     const e: Enzyme = { name, site, forwardRegex: pattern(site), reverseRegex: pattern(reverse), topSnipOffset: Number(top), bottomSnipOffset: Number(bottom), notation, bothSides: bothSides === "1", suppliers };
     return [name.toLowerCase(), e];
   })
@@ -193,7 +193,7 @@ const MARGIN = MAX_SITE + MAX_CUT_DISTANCE;
 function search(sequence: string, circular: boolean, enzymes: RestrictionEnzyme[], offset = 0): SiteHit[] {
   let found: ReturnType<typeof getCutsitesFromSequence>;
   try {
-    found = getCutsitesFromSequence(sequence, circular, enzymes);
+    found = getCutsitesFromSequence(asDna(sequence), circular, enzymes);
   } catch (e) {
     console.error(e);
     return [];
@@ -323,7 +323,7 @@ const hitKey = (h: SiteHit) => `${h.enzyme}@${h.start}@${h.forward}`;
 function placed(h: SiteHit, complete: [number, number][], sequence: string): SiteHit {
   if (!complete.length || complete.some(([top, bottom]) => top === h.cut && bottom === h.bottomCut)) return h;
   const [cut, bottomCut] = complete[0];
-  return { ...h, cut, bottomCut, overhang: sequence.slice(Math.min(cut, bottomCut), Math.max(cut, bottomCut)) };
+  return { ...h, cut, bottomCut, overhang: asDna(sequence.slice(Math.min(cut, bottomCut), Math.max(cut, bottomCut))) };
 }
 
 /**
@@ -495,8 +495,6 @@ export function siteCuts(hit: SiteHit): [number, number][] {
   return cutsOf(e).map(([top, bottom]) => hit.forward ? [start + top, start + bottom] : [end - bottom, end - top]);
 }
 
-const reverseComplement = (site: string) => [...site].reverse().map(c => COMPLEMENT[c]).join("");
-
 /** An enzyme's site and cuts read along either strand, as keys, so two enzymes compare whichever way REBASE wrote them. */
 function readings(e: Enzyme): { site: string; cuts: string }[] {
   const n = e.site.length;
@@ -552,7 +550,7 @@ export function cutDrawing(name: string): CutDrawing | null {
   const start = site.length - written - from;
   return {
     top,
-    bottom: [...top].map(c => COMPLEMENT[c.toLowerCase()].toUpperCase()).join(""),
+    bottom: complement(top.toUpperCase()),
     site: [start, start + written],
     cuts: cuts.map(([t, b]) => ({ top: t - from, bottom: b - from }))
   };

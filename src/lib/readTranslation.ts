@@ -10,7 +10,7 @@
 // Pure functions, so they can be unit-tested with plain Node.
 
 import { firstAtOrAfter, type AlignedTrack, type AlignmentLayout } from "./alignLayout.ts";
-import { complementBase } from "./chromatogram.ts";
+import { complementBase } from "./dna.ts";
 import { translateCodon } from "./genetics.ts";
 import type { Difference } from "./types.ts";
 

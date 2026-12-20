@@ -52,6 +52,17 @@ test("a read of the whole feature reads as the reference", () => {
   assert.equal(r.stop, null);
 });
 
+test("U in the reference or read agrees with T throughout the alignment", () => {
+  const withU = REF.replaceAll("T", "U");
+  for (const t of [track(withU, REF), track(REF, withU)]) {
+    assert.equal(t.layout.reference, REF);
+    assert.equal(t.track.row, REF);
+    const r = translateTrack(t.track, t.layout, forwardFrame, options());
+    assert.equal(protein(r.codons), PROTEIN);
+    assert.ok(r.codons.every(c => c.state === "same"));
+  }
+});
+
 test("a read starting inside the feature keeps the reference's frame", () => {
   const t = track(REF, blank(REF, 0, 13)); // first base read is the 8th of the feature
   const r = translateTrack(t.track, t.layout, forwardFrame, options());

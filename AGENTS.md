@@ -95,6 +95,10 @@ when it reads files there; the ones in `docs/agents/` are read when the task nee
 
 ## Conventions
 
+- **DNA letters**. Keep imported sequence text intact for saving. In DNA analysis,
+  read U as T on either strand, as paste and the Rust core do. Use `asDna` to keep
+  case or `dnaUpper` for comparisons (`src/lib/dna.ts`). The shared complement
+  functions keep IUPAC ambiguity codes. An ambiguous codon still translates to X.
 - **Coordinates** are 0-based and inclusive. On a circular sequence a range with
   `start > end` crosses the origin; every function on ranges must handle that. The
   interface shows positions 1-based. `rangeWithin` checks which bases a range covers, so

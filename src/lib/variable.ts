@@ -6,13 +6,14 @@
 // are aligned with them as N, so their edges come out right, and a clone's bases there are
 // its contents, not mutations. Pure, so it is unit-tested.
 
+import { dnaUpper } from "./dna.ts";
 import { featureContains } from "./genetics.ts";
 import type { Difference, Feature, VariableDesign } from "./types.ts";
 
 /** The GenBank qualifier that marks a feature as variable; its value is the design. */
 export const VARIABLE_QUALIFIER = "strandivo_variable";
 
-const bases = (s: string) => s.toUpperCase().replace(/U/g, "T").replace(/[^ACGTRYSWKMBDHVN]/g, "");
+const bases = (s: string) => dnaUpper(s).replace(/[^ACGTRYSWKMBDHVN]/g, "");
 const residues = (s: string) => s.toUpperCase().replace(/[^ACDEFGHIKLMNPQRSTVWYX*]/g, "");
 // Written before the versions, each followed by a colon: "exact" for a design whose clones
 // must be one of them, "protein" for amino acids. Every version has a name, so a design

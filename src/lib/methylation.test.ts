@@ -24,6 +24,7 @@ const blocked = (sequence: string, enzyme: string, dna?: DnaMethylation, circula
 test("of two XbaI sites, only the one running on into GATC is blocked", () => {
   const seq = "TTTTTCTAGATCTTTTTTTTTTTCTAGATTTTT";
   assert.deepEqual(blocked(seq, "XbaI"), [true, false]);
+  assert.deepEqual(blocked(seq.replaceAll("T", "u"), "XbaI"), [true, false]);
   const [first, second] = sites(seq, "XbaI");
   assert.equal(second, null);
   assert.equal(methylationNote(first!, "XbaI"), "Won't cut: Dam methylation (GATC overlaps the site). Assumed dam⁺ strain.");

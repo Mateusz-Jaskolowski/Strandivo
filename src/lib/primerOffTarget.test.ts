@@ -110,6 +110,7 @@ test("circular wrap-around finds partial 3′ off-targets on both strands across
   const primaryFwd = findBindingSites(primer, seqFwd, true);
   assert.equal(primaryFwd.length, 1);
   const hitsFwd = findPartialOffTargetSites(primer, seqFwd, true, primaryFwd, primaryFwd[0].tm);
+  assert.deepEqual(findPartialOffTargetSites(primer.replaceAll("T", "U"), seqFwd.replaceAll("T", "u"), true, primaryFwd, primaryFwd[0].tm), hitsFwd);
   assert.ok(hitsFwd.some(h => h.strand === 1 && h.start > h.end && h.length === 14), "finds origin-wrapping forward partial site");
 
   // Reverse-strand partial hit straddling the origin.
@@ -117,6 +118,7 @@ test("circular wrap-around finds partial 3′ off-targets on both strands across
   const primaryRev = findBindingSites(primer, seqRev, true);
   assert.equal(primaryRev.length, 1);
   const hitsRev = findPartialOffTargetSites(primer, seqRev, true, primaryRev, primaryRev[0].tm);
+  assert.deepEqual(findPartialOffTargetSites(primer.replaceAll("T", "U"), seqRev.replaceAll("T", "u"), true, primaryRev, primaryRev[0].tm), hitsRev);
   assert.ok(hitsRev.some(h => h.strand === -1 && h.start > h.end && h.length === 14), "finds origin-wrapping reverse partial site");
 });
 

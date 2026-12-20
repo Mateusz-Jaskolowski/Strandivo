@@ -273,7 +273,8 @@ and CI checks that they exist.
   `"Partial off-target"` warning in `primerReport().checks`, and never enter `findBindingSites`
   or PCR pairing.
 - **A primer with no Tm** says why (`primerReport`). The Tm comes from the bases that pair,
-  or from the 3′ arm of a primer with changes. If those include a base other than A, C, G
+  or from the 3′ arm of a primer with changes. Binding searches and DNA Tm calculations
+  read U as T. If the pairing bases then include a letter other than A, C, G
   or T the check is "Not ACGT"; if there are fewer than two, as when a change is the last
   base or the one before it, it is "Short 3′ arm" (a primer with changes) or "Few bases
   pair", as "other bases" would mislead. The Tm itself, and what a primer or product

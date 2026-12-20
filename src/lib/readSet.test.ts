@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { ReadSet } from "../sanger/readSet.ts";
 import { MAX_SEQUENCE_BYTES, MAX_TRACE_SAMPLES, MAX_REQUEST_BYTES, fitsUtf8, checkRequestSize } from "./coreLimits.ts";
 import { loadSettings } from "../settings.ts";
+import { differenceCounts, qualityText } from "./readQuality.ts";
 
 const file = { name: "read.fa", path: "/read.fa", bytes: new TextEncoder().encode(">read\nACGT\n") };
 const reference = () => ({ name: "test", sequence: "ACGT", circular: false, features: [] });
@@ -107,6 +108,53 @@ function mockAlignment(t: import("node:test").TestContext, align: (request: { re
 const alignedTo = (name: string) => ({
   reads: [{ name, status: "aligned", differences: [] }],
   clones: [{ key: "first", reads: [0], differences: [], conflicts: [] }]
+});
+
+test("A05 keeps an unscored difference visible in the export and verification total", async t => {
+  const d = { kind: "substitution", refPos: 0, refBases: "A", readBases: "G", readPos: 0, quality: null, confident: true };
+  const uncertain = { ...d, refPos: 1, quality: 0, confident: false };
+  const read = { name: "read", status: "aligned", strand: "forward", refStart: 0, refSpan: 4, identity: 0.75, qualityEstimated: false };
+  mockAlignment(t, async () => ({
+    reads: [{ ...read, differences: [d, uncertain] }],
+    clones: [{ key: "first", reads: [0], differences: [{ ...d, reads: [0] }], conflicts: [] }]
+  }));
+  const set = new ReadSet(reference);
+  await set.addFiles([file]);
+  assert.equal(set.summary()?.confidentDifferences, 1);
+  assert.equal(set.sites()[0].confident, true);
+  assert.equal(set.hasScores(0), false);
+  const row = () => set.summaryTable().split("\n")[1].split("\t").slice(7);
+  assert.deepEqual(set.summaryTable().split("\n")[0].split("\t").slice(7), ["Counted differences", "Details", "Scored differences", "Unscored differences"]);
+  assert.deepEqual(row(), ["1", "A1G (quality unknown)", "0", "1"]);
+  const scored = { ...set.results[0].differences[0], quality: 30 };
+  set.results = [{ ...set.results[0], differences: [scored], qualityEstimated: true }];
+  assert.deepEqual(row(), ["1", "A1G (estimated Q30)", "1", "0"]);
+  assert.equal(set.hasScores(0), true);
+  set.results = [{ ...set.results[0], status: "noMatch", differences: [] }];
+  assert.deepEqual(row(), ["", "", "", ""]);
+});
+
+test("missing scores, Q0 and trace estimates stay distinct regardless of the confidence threshold", () => {
+  const d = { kind: "substitution" as const, refPos: 0, refBases: "A", readBases: "G", readPos: 0, quality: null, confident: true };
+  assert.deepEqual(differenceCounts([[d, { ...d, confident: false }], [{ ...d, quality: 0 }]]), { total: 2, scored: 1, unscored: 1, uncertain: 1 });
+  assert.equal(qualityText(null, true), "quality unknown");
+  assert.equal(qualityText(0, false), "Q0");
+  assert.equal(qualityText(0, true), "estimated Q0");
+});
+
+test("a numeric consensus score can have both scored and unscored support", async t => {
+  const reads = ["low", "scored"].map(name => ({ name, status: "aligned", differences: [], qualityEstimated: false }));
+  mockAlignment(t, async () => ({ reads, clones: [] }));
+  const set = new ReadSet(reference);
+  await set.addFiles([{ name: "mixed.fq", path: "/mixed.fq", bytes: new TextEncoder().encode('@low\nACGT\n+\n!"!!\n@scored\nACGT\n+\n!5?I\n') }]);
+  assert.equal(set.hasScores(0), false);
+  assert.equal(set.hasScores(1), true);
+  const d = { kind: "substitution" as const, refPos: 0, refBases: "A", readBases: "G", readPos: 0, quality: 30, confident: true, reads: [0, 1] };
+  assert.equal(set.cloneQuality(d), "Q30 (includes unscored reads)");
+  assert.equal(set.cloneQuality({ ...d, quality: null }), "quality unknown");
+  assert.equal(set.cloneQuality({ ...d, quality: 0, reads: [1] }), "Q0");
+  set.results = [{ ...set.results[0], qualityEstimated: true }, set.results[1]];
+  assert.equal(set.cloneQuality(d), "Q30 (includes trace estimates)");
 });
 
 test("wire limits count UTF-8 bytes, including surrogate pairs", () => {

@@ -15,6 +15,7 @@ import { codingPositions, featurePositions, translateCodon } from "./genetics.ts
 import { degenerateCodons, type CloneVariants, type Mutation } from "./variants.ts";
 import type { Feature } from "./types.ts";
 import { variableFeatures } from "./variable.ts";
+import { differenceCounts, scoreBreakdown } from "./readQuality.ts";
 
 export interface SummaryClone {
   name: string;
@@ -73,6 +74,8 @@ export interface CloneSummary {
   broken: number;
   /** Changes in counted clones, and the bases they could have been in. */
   changes: number;
+  /** Subset of changes without a consensus quality score. */
+  unscored: number;
   bases: number;
   /** Substitutions in different clones. */
   transitions: number;
@@ -152,6 +155,7 @@ export function cloneSummary(clones: SummaryClone[], reference: string, features
   // A group's clones may read different parts: any of them reading a position will do.
   for (const site of sites) site.read = groups.filter(g => g.some(c => masks.get(c)![site.refPos])).length;
 
+  const counts = differenceCounts(counted.map(c => c.variants.changes));
   return {
     total: clones.length,
     unaligned: clones.filter(c => c.variants.flags.includes("unaligned")).length,
@@ -159,7 +163,8 @@ export function cloneSummary(clones: SummaryClone[], reference: string, features
     counted: counted.length,
     different: groups.length,
     broken: counted.filter(c => c.variants.flags.some(f => f === "stop" || f === "frameshift")).length,
-    changes: counted.reduce((s, c) => s + c.variants.changes.length, 0),
+    changes: counts.total,
+    unscored: counts.unscored,
     bases,
     transitions,
     transversions,
@@ -237,6 +242,7 @@ export function summaryText(s: CloneSummary, name: string, date: string): string
     `Different clones: ${share(s.different, s.counted)}`,
     `Stops or frameshifts: ${share(s.broken, s.counted)}`,
     `Mutations: ${rate === null ? "nothing read" : `${rate.toFixed(2)} per kb (${s.changes} in ${(s.bases / 1000).toFixed(1)} kb read, outside variable regions)`}`,
+    ...(s.unscored ? [`Differences in the mutation rate: ${scoreBreakdown(s.changes, s.unscored)}`] : []),
     `Transitions / transversions: ${s.transitions} / ${s.transversions}`
   ];
   const recurring = byRecurrence(s.sites);

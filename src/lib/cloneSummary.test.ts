@@ -48,6 +48,19 @@ test("identical clones are one different clone, and count as such in the shares"
   assert.deepEqual([s.total, s.counted, s.different], [4, 4, 3]);
 });
 
+test("the mutation rate includes unscored changes and reports them across identical clones", () => {
+  const unscored = { ...ts(1999), quality: null };
+  const s = summary([
+    made("A", clone([ts(1999)])),
+    made("B", clone([unscored])),
+    made("C", clone([unscored]), FEATURES, mix),
+    made("D", clone([{ ...unscored, confident: false }]))
+  ]);
+  assert.deepEqual([s.counted, s.changes, s.unscored], [3, 2, 1]);
+  assert.equal(s.sites[0].different, 1);
+  assert.match(summaryText(s, "test", "2026-12-20"), /1 scored, 1 unscored/);
+});
+
 test("stops and frameshifts are counted among the clones that count", () => {
   const stop = sub(1998, "T"); // W163 TGG → TAG or TGA on AmpR's strand, read from 1999 down.
   const v = made("A", clone([stop]));

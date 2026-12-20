@@ -16,6 +16,8 @@ with Unreleased's notes and leaves them where they are.
 
 ## Unreleased
 
+- **Read quality.** Reads and clones now show which differences lack a quality
+  score. Copied summaries count scored and unscored differences separately.
 - **Primer checks.** When a primer matches both strands at the same location, the
   checks now show one location and identify both strands.
 - **Primer search.** Primers with ambiguous bases such as N now keep their full length

@@ -8,6 +8,7 @@ import { featureStyles } from "../doc/analysis.ts";
 import type { DocContext } from "../doc/context.ts";
 import { byRecurrence, mutationName, mutationRate, sitesAlong, type CloneSummary, type RecurringSite } from "../lib/cloneSummary.ts";
 import { isCoding } from "../lib/genetics.ts";
+import { scoreBreakdown } from "../lib/readQuality.ts";
 import type { Feature } from "../lib/types.ts";
 import { h, svg } from "../ui/dom.ts";
 import { fmt, niceStep } from "../ui/format.ts";
@@ -78,6 +79,7 @@ export class CloneSummaryPanel {
     this.el.replaceChildren(
       this.tiles(),
       left ? h("p", { class: "sv-dim sv-small sv-sum-note" }, `Left out of these numbers: ${left}, of ${s.total} clones.`) : "",
+      s.unscored ? h("p", { class: "sv-dim sv-small sv-sum-note" }, `Differences in the mutation rate · ${scoreBreakdown(s.changes, s.unscored)}`) : "",
       ...this.mutationsSection(),
       ...this.codonsSection()
     );

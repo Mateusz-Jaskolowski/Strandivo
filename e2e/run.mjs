@@ -3193,6 +3193,7 @@ async function main() {
     const detail = await s.exec("return document.querySelector('.sv-reads-insp')?.textContent || ''");
     check("Inspector shows the selected read", /bla-check/.test(detail) && /Aligned, reverse strand/.test(detail), detail.slice(0, 80));
     check("Mutation in the reverse read is called as W163R in AmpR", /W163R in AmpR/.test(detail), detail.match(/Differences in this read.{0,60}/)?.[0] || "");
+    check("The text read keeps its difference and marks the missing score", /difference[s]? · quality unknown/.test(detail) && /Differences in this read.*quality unknown/.test(detail), detail.slice(0, 400));
     const focusScroll = await s.exec("return document.querySelector('.sv-aln-scroll').scrollLeft");
     check("Alignment jumps to the selected read", focusScroll > startScroll, `scrollLeft ${startScroll} → ${focusScroll}`);
     await s.click("button[aria-label='Next difference']");
@@ -3234,6 +3235,7 @@ async function main() {
     const cloneInsp = await s.exec("return document.querySelector('.sv-reads-insp')?.textContent || ''");
     check("The clone's consensus has W163R once, seen in both reads", /W163R in AmpR/.test(cloneInsp) && /in 2 reads/.test(cloneInsp), cloneInsp.match(/Differences in this clone.{0,80}/)?.[0] || cloneInsp.slice(0, 120));
     const disagree = await s.exec("return document.querySelector('.sv-conflict-table')?.textContent || ''");
+    check("The clone reports unknown quality for the change and both conflicting calls", /difference[s]? · quality unknown/.test(cloneInsp) && /ConsensusQuality unknown/.test(cloneInsp) && (disagree.match(/quality unknown/g) ?? []).length >= 2, JSON.stringify({ cloneInsp, disagree }));
     // Typing earlier moved the sequence by a few bases, so look 100 bases after the clone's A→G.
     const w163r = Number(cloneInsp.match(/A(\d+)G/)?.[1]);
     const at = (w163r + 100).toLocaleString("en-US");
@@ -3315,6 +3317,7 @@ async function main() {
     const rowOf = (list, name) => list.find(r => r[0].includes(name)) || [];
     const row = name => rowOf(rows, name);
     const a01 = row("A01_bla");
+    check("Identical clones retain unscored differences across the group", /unscored across/.test(a01[4]), JSON.stringify(a01));
     check(
       "Identical clones share a row of the clone table",
       a01[0]?.includes("A02_bla") && Number(a01[2]) === a01[0].length && a01[0].length >= 2 && /AmpR W163R/.test(a01[4]),

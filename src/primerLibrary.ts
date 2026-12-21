@@ -5,7 +5,7 @@
 // the settings, and edited in its own window (src/libraryWindow.ts); Export and Import make
 // copies for backup and for sharing with the lab.
 
-import { isDesktop } from "./platform.ts";
+import { isDesktop, notifyPrimerLibraryChanged } from "./platform.ts";
 import { newEntries, parseLibraryJson, type LibraryEntry, type LibraryPrimer } from "./lib/library.ts";
 import { newId } from "./lib/seqdata.ts";
 
@@ -77,7 +77,7 @@ export class PrimerLibrary {
       /* storage unavailable: kept for this window only */
     }
     this.emit();
-    if (isDesktop) void import("@tauri-apps/api/event").then(({ emit }) => emit(EVENT)).catch(() => undefined);
+    if (isDesktop) void notifyPrimerLibraryChanged().catch(() => undefined);
   }
 
   private emit() {

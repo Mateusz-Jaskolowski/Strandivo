@@ -9,6 +9,7 @@ mod app_data;
 mod appearance;
 mod crash;
 mod feedback;
+mod library_files;
 mod pdf;
 mod usage;
 mod updates;
@@ -503,12 +504,12 @@ struct WindowInfo {
 }
 
 #[tauri::command]
-fn window_info(window: tauri::Window, state: tauri::State<'_, Shared>) -> WindowInfo {
-    match window.label() {
+fn window_info(window: tauri::Window, state: tauri::State<'_, Shared>) -> Result<WindowInfo, String> {
+    Ok(match window.label() {
         SETTINGS_LABEL => WindowInfo { kind: "settings", paths: vec![] },
         LIBRARY_LABEL => WindowInfo { kind: "library", paths: vec![] },
         ENZYMES_LABEL => WindowInfo { kind: "enzymes", paths: vec![] },
-        _ => {
+        MAIN_LABEL => {
             // The page listens for "open-files" before asking, so later files go to it directly.
             let mut st = state.lock().unwrap();
             st.main_ready = true;
@@ -519,7 +520,8 @@ fn window_info(window: tauri::Window, state: tauri::State<'_, Shared>) -> Window
                 .collect();
             WindowInfo { kind: "main", paths }
         }
-    }
+        _ => return Err("Unknown window.".into()),
+    })
 }
 
 #[derive(Serialize)]
@@ -626,6 +628,18 @@ async fn open_settings(app: AppHandle, tab: Option<String>) -> Result<(), String
 #[tauri::command]
 fn settings_tab(state: tauri::State<'_, Shared>) -> Option<String> {
     state.lock().unwrap().settings_tab.take()
+}
+
+// Other windows reload their own local storage. Keep event names and payloads in
+// the shell so a change notification cannot send a menu command or file paths.
+#[tauri::command]
+fn settings_changed(app: AppHandle) -> tauri::Result<()> {
+    app.emit("settings-changed", ())
+}
+
+#[tauri::command]
+fn primer_library_changed(app: AppHandle) -> tauri::Result<()> {
+    app.emit("primer-library-changed", ())
 }
 
 #[tauri::command]
@@ -774,6 +788,10 @@ pub(crate) fn install_tls_provider() {
     }
 }
 
+fn app_context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // First, so a panic anywhere after this is kept for the next launch (crash.rs).
@@ -810,6 +828,10 @@ pub fn run() {
             show_open_dialog,
             open_settings,
             settings_tab,
+            settings_changed,
+            primer_library_changed,
+            library_files::import_library_files,
+            library_files::export_library_file,
             menu_shortcut,
             open_library,
             open_enzyme_library,
@@ -880,7 +902,7 @@ pub fn run() {
                 }
             }
         })
-        .build(tauri::generate_context!())
+        .build(app_context())
         .expect("error while building the app");
 
     app.run(|app, event| match event {
@@ -924,6 +946,49 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_permissions_follow_the_calling_webview() {
+        use tauri::ipc::Origin;
+        let mut context = app_context();
+        let acl = context.runtime_authority_mut();
+        let remote = Origin::Remote { url: "https://example.org/".parse().unwrap() };
+        // Check the permissions resolved by Tauri, including overlapping capabilities
+        // and plugin defaults, without opening a window or invoking an operation.
+        let check = |commands: &[&str], allowed: &[&str]| {
+            for &cmd in commands {
+                for label in [MAIN_LABEL, SETTINGS_LABEL, LIBRARY_LABEL, ENZYMES_LABEL, "unknown"] {
+                    let local = acl.resolve_access(cmd, label, label, &Origin::Local);
+                    assert_eq!(local.is_some(), allowed.contains(&label), "{cmd} in {label}");
+                    assert!(acl.resolve_access(cmd, label, label, &remote).is_none(), "{cmd} from remote content");
+                    assert!(acl.resolve_access(cmd, label, "child", &Origin::Local).is_none(), "{cmd} in child");
+                }
+            }
+        };
+        check(
+            &["window_info", "menu_shortcut", "set_window_look", "plugin:event|listen", "plugin:event|unlisten"],
+            &[MAIN_LABEL, SETTINGS_LABEL, LIBRARY_LABEL, ENZYMES_LABEL],
+        );
+        check(
+            &[
+                "read_file", "write_file", "write_bytes", "list_sequence_files", "open_files", "save_window_pdf", "print_window",
+                "new_document", "show_open_dialog", "cancel_quit", "open_settings", "open_library", "align_reads", "detect_features",
+                "catalog_version", "check_update", "download_update", "restart_to_update", "drop_preview_update", "open_whats_new",
+                "take_update_failure", "take_crash_report", "system_info", "open_issue", "email_feedback", "new_issue", "send_usage",
+                "plugin:dialog|open", "plugin:dialog|save", "plugin:dialog|message", "plugin:window|close", "plugin:window|destroy",
+                "plugin:window|start_dragging", "plugin:menu|new", "plugin:menu|popup", "plugin:image|new", "plugin:resources|close",
+                "plugin:app|version", "plugin:window|set_title", "plugin:window|internal_toggle_maximize",
+            ],
+            &[MAIN_LABEL],
+        );
+        check(&["settings_tab"], &[SETTINGS_LABEL]);
+        check(&["settings_changed", "open_project_page"], &[MAIN_LABEL, SETTINGS_LABEL]);
+        check(&["primer_library_changed"], &[MAIN_LABEL, LIBRARY_LABEL]);
+        check(&["import_library_files", "export_library_file"], &[LIBRARY_LABEL, ENZYMES_LABEL]);
+        check(&["enzyme_library_section"], &[ENZYMES_LABEL]);
+        check(&["load_app_data", "save_app_data", "set_aside_app_data", "open_enzyme_library"], &[MAIN_LABEL, ENZYMES_LABEL]);
+        check(&["plugin:event|emit", "plugin:event|emit_to", "plugin:opener|open_path", "plugin:updater|install"], &[]);
+    }
 
     #[test]
     fn percent_decoding_gives_back_what_encodeuricomponent_encoded() {

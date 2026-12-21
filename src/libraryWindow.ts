@@ -9,7 +9,7 @@ import { h, toast } from "./ui/dom.ts";
 import { iconSvg } from "./ui/icons.ts";
 import { fmt } from "./ui/format.ts";
 import { choose } from "./ui/modal.ts";
-import { chooseSavePath, isDesktop, pickFiles, saveText, setWindowTitle } from "./platform.ts";
+import { exportLibraryFile, importLibraryFiles, isDesktop, setWindowTitle } from "./platform.ts";
 import { primerLibrary } from "./primerLibrary.ts";
 import { onSettingsChanged } from "./settings.ts";
 import { COMMON_SEQUENCING_PRIMERS, formatPrimerList, parsePrimerList, type LibraryPrimer } from "./lib/library.ts";
@@ -86,8 +86,12 @@ export function mountLibrary(root: HTMLElement, embedded = false) {
       if (r.ok) closePanel();
     };
     const fromFile = async () => {
-      const files = await pickFiles("Primer list", ["txt", "tsv", "csv", "fasta", "fa"]);
-      if (files.length) finish(files.map(f => new TextDecoder().decode(f.bytes)).join("\n"));
+      try {
+        const files = await importLibraryFiles("library");
+        if (files.length) finish(files.map(f => f.text).join("\n"));
+      } catch (e) {
+        toast(`Couldn't import: ${e instanceof Error ? e.message : e}`, "error", 6000);
+      }
     };
     panel.replaceChildren(
       h("h2", { class: "sv-section-title" }, "Import primers"),
@@ -133,10 +137,8 @@ export function mountLibrary(root: HTMLElement, embedded = false) {
   const exportList = async () => {
     const lib = primerLibrary.all;
     if (!lib.length) return toast("The library is empty.", "info");
-    const path = await chooseSavePath("Primer library.tsv", [{ name: "Tab-separated text", extensions: ["tsv", "txt"] }]);
-    if (!path) return;
     try {
-      await saveText(path, formatPrimerList([...lib].sort(byName)) + "\n");
+      if (!await exportLibraryFile(formatPrimerList([...lib].sort(byName)) + "\n")) return;
       toast(`Exported ${plural(lib.length, "primer")}.`, "success", 5000);
     } catch (e) {
       toast(`Couldn't export: ${e instanceof Error ? e.message : e}`, "error", 6000);

@@ -16,6 +16,8 @@ with Unreleased's notes and leaves them where they are.
 
 ## Unreleased
 
+- **Desktop file access.** Only the main window can read and save documents directly.
+  The primer and enzyme libraries import and export through the system file picker.
 - **Read quality.** Reads and clones now show which differences lack a quality
   score. Copied summaries count scored and unscored differences separately.
 - **Primer checks.** When a primer matches both strands at the same location, the

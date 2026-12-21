@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "enzymes",
+  "description": "Enzyme lists, section requests, import and export",
+  "webviews": ["enzymes"],
+  "permissions": ["library-picker", "enzyme-data", "enzyme-section"]
+}

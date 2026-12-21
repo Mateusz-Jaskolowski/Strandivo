@@ -4,7 +4,7 @@
 // App settings, shared by all windows (stored in this app's local storage) and edited in
 // the Settings window. Windows are told about changes so they apply immediately.
 
-import { isDesktop } from "./platform.ts";
+import { isDesktop, notifySettingsChanged } from "./platform.ts";
 import { DEFAULT_TM, type TmSettings } from "./lib/primers.ts";
 import { DEFAULT_SIDEBAR_ORDER, foldedSections, sidebarOrder, type SidebarSection } from "./lib/sidebar.ts";
 import { STRAINS } from "./lib/strains.ts";
@@ -152,8 +152,7 @@ export async function saveSettings(s: Settings): Promise<void> {
     /* storage unavailable */
   }
   if (isDesktop) {
-    const { emit } = await import("@tauri-apps/api/event");
-    await emit(EVENT, s);
+    await notifySettingsChanged();
   } else {
     // In a browser, Settings can be shown in the same page, which the storage event skips.
     tell();

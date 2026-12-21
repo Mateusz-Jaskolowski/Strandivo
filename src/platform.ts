@@ -594,6 +594,10 @@ export async function copyImage(png: Uint8Array): Promise<void> {
   await navigator.clipboard.write([new ClipboardItem({ "image/png": new Blob([png as BlobPart], { type: "image/png" }) })]);
 }
 
+// Only the shell sends cross-window events. These commands carry no user data.
+export const notifySettingsChanged = () => invoke<void>("settings_changed");
+export const notifyPrimerLibraryChanged = () => invoke<void>("primer_library_changed");
+
 export type PageWindow = "settings" | "library" | "enzymes";
 export type EnzymeLibrarySection = "lab" | "personal";
 /** Where a window opens: a tab of Settings, or a section of the Enzyme Library. */
@@ -747,6 +751,27 @@ export async function pickFiles(title: string, extensions: string[], keep = fals
 /** In a browser: lets the user pick files, and gives their keys (src/webFiles.ts). */
 export const pickFileKeys = (title: string, extensions: string[]) => pickToOpen(title, extensions);
 
+/** Desktop library windows never supply a path. The shell chooses
+ * the filters from the calling window and handles the files in the same request. */
+export async function importLibraryFiles(kind: "library" | "enzymes"): Promise<{ name: string; text: string }[]> {
+  if (isDesktop) return invoke("import_library_files");
+  const files = kind === "library"
+    ? await pickFiles("Primer list", ["txt", "tsv", "csv", "fasta", "fa"])
+    : await pickFiles("Enzyme library", ["json", "tsv", "txt", "csv"]);
+  return files.map(f => ({ name: f.name, text: new TextDecoder().decode(f.bytes) }));
+}
+
+/** The enzyme library offers both formats. A cancelled picker saves nothing. */
+export async function exportLibraryFile(table: string, json?: string): Promise<boolean> {
+  if (isDesktop) return invoke("export_library_file", { table, json: json ?? null });
+  const path = json === undefined
+    ? await chooseSavePath("Primer library.tsv", [{ name: "Tab-separated text", extensions: ["tsv", "txt"] }])
+    : await chooseSavePath("Enzyme library.json", [{ name: "Enzyme library", extensions: ["json"] }, { name: "Tab-separated text (spreadsheets)", extensions: ["tsv", "txt"] }]);
+  if (!path) return false;
+  await saveText(path, json === undefined || /\.(tsv|txt)$/i.test(path) ? table : json);
+  return true;
+}
+
 /**
  * End-to-end tests catch saves with `window.__strandivoSave`, as WebDriver can't answer the
  * app's save dialog: the place chosen is then the name offered, after "test:", and what is
@@ -818,7 +843,9 @@ export async function setWindowTitle(title: string): Promise<void> {
   document.title = title;
   if (!isDesktop) return;
   const { getCurrentWindow } = await import("@tauri-apps/api/window");
-  await getCurrentWindow().setTitle(title);
+  // Settings and the libraries already have fixed titles from the shell.
+  const win = getCurrentWindow();
+  if (win.label === "main") await win.setTitle(title);
 }
 
 /**

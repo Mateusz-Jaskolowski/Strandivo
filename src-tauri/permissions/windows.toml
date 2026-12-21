@@ -1,0 +1,41 @@
+# Defining application permissions makes Tauri check the custom invoke handlers too.
+# Grant a new command only to the webviews that use it.
+[[permission]]
+identifier = "window-common"
+commands.allow = ["window_info", "set_window_look", "menu_shortcut"]
+
+[[permission]]
+identifier = "main-workspace"
+commands.allow = [
+  "list_sequence_files", "open_files", "new_document", "show_open_dialog",
+  "read_file", "write_file", "write_bytes", "print_window", "save_window_pdf",
+  "open_settings", "open_library", "cancel_quit",
+  "align_reads", "detect_features", "catalog_version",
+  "check_update", "download_update", "restart_to_update", "drop_preview_update",
+  "open_whats_new", "take_update_failure", "take_crash_report", "system_info",
+  "open_issue", "email_feedback", "new_issue", "send_usage"
+]
+
+[[permission]]
+identifier = "preferences"
+commands.allow = ["settings_changed", "open_project_page"]
+
+[[permission]]
+identifier = "settings-tab"
+commands.allow = ["settings_tab"]
+
+[[permission]]
+identifier = "primer-notifications"
+commands.allow = ["primer_library_changed"]
+
+[[permission]]
+identifier = "library-picker"
+commands.allow = ["import_library_files", "export_library_file"]
+
+[[permission]]
+identifier = "enzyme-data"
+commands.allow = ["load_app_data", "save_app_data", "set_aside_app_data", "open_enzyme_library"]
+
+[[permission]]
+identifier = "enzyme-section"
+commands.allow = ["enzyme_library_section"]

@@ -8,7 +8,7 @@ import "./doc/document.css";
 import { enzymeLibrary } from "./enzymeLibrary.ts";
 import { enzymeCut, enzymeName, KNOWN_ENZYMES } from "./lib/enzymes.ts";
 import { checkImport, formatEnzymeLibrary, formatEnzymeTable, parseEnzymeLibrary, parseEnzymeTable, type EnzymeStock, type LabEnzyme } from "./lib/enzymeLibrary.ts";
-import { chooseSavePath, isDesktop, onEnzymeLibrarySection, pickFiles, saveText, setWindowTitle, type EnzymeLibrarySection } from "./platform.ts";
+import { exportLibraryFile, importLibraryFiles, isDesktop, onEnzymeLibrarySection, setWindowTitle, type EnzymeLibrarySection } from "./platform.ts";
 import { naturalOrder, nextTableSort, parseTableSort, sortedBy, type TableSort } from "./lib/tableSort.ts";
 import { h, toast } from "./ui/dom.ts";
 import { fmt } from "./ui/format.ts";
@@ -155,11 +155,10 @@ function mountLabStock(root: HTMLElement): () => void {
 
   const importList = async () => {
     try {
-      const files = await pickFiles("Enzyme library", ["json", "tsv", "txt", "csv"]);
+      const files = await importLibraryFiles("enzymes");
       if (!files.length) return;
       const entries: EnzymeStock[] = files.flatMap(f => {
-        const text = new TextDecoder().decode(f.bytes);
-        return /\.json$/i.test(f.name) || /^\s*\{/.test(text) ? parseEnzymeLibrary(text) : parseEnzymeTable(text);
+        return /\.json$/i.test(f.name) || /^\s*\{/.test(f.text) ? parseEnzymeLibrary(f.text) : parseEnzymeTable(f.text);
       });
       checkImport(entries);
       if (!entries.length) { toast("There are no enzymes in that file.", "info"); return; }
@@ -186,9 +185,7 @@ function mountLabStock(root: HTMLElement): () => void {
   };
   const exportList = async () => {
     try {
-      const path = await chooseSavePath("Enzyme library.json", [{ name: "Enzyme library", extensions: ["json"] }, { name: "Tab-separated text (spreadsheets)", extensions: ["tsv", "txt"] }]);
-      if (path) {
-        await saveText(path, /\.(tsv|txt)$/i.test(path) ? formatEnzymeTable(enzymeLibrary.all) : formatEnzymeLibrary(enzymeLibrary.all));
+      if (await exportLibraryFile(formatEnzymeTable(enzymeLibrary.all), formatEnzymeLibrary(enzymeLibrary.all))) {
         toast("Exported the enzyme library for backup or sharing.", "success");
       }
     } catch (e) { toast(`Couldn't export: ${message(e)}`, "error", 7000); }

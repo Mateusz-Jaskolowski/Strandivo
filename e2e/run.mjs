@@ -1875,6 +1875,16 @@ async function main() {
 
     await s.shot("04-primers");
     const mainHandle = await s.current();
+    // The shell must refuse these commands before looking for their arguments.
+    // Pass no paths or contents, even if a permission regresses.
+    const checkFilePermissions = async label => {
+      const errors = await s.execAsync(`
+        const done = arguments[arguments.length - 1];
+        Promise.all(["read_file", "write_file", "list_sequence_files", "write_bytes", "save_window_pdf"].map(
+          cmd => window.__TAURI_INTERNALS__.invoke(cmd).then(() => "allowed", String)
+        )).then(done);`);
+      check(`${label} cannot use the main window's file commands`, errors.every(e => /not allowed/i.test(e)), JSON.stringify(errors));
+    };
     const beforeLibrary = await s.handles();
     await s.execAsync("const done = arguments[arguments.length - 1]; window.__TAURI_INTERNALS__.invoke('open_library').then(() => done(true), e => done(String(e)));");
     await sleep(2000);
@@ -1882,6 +1892,7 @@ async function main() {
     if (libraryHandle) {
       await s.switchTo(libraryHandle);
       check("Primer library window lists the library", await s.waitFor("document.querySelectorAll('.sv-libwin-grid tbody tr').length >= 15", 10000));
+      await checkFilePermissions("Primer library");
       await s.shot("04c-library");
       await s.closeWindow().catch(() => {});
       await s.switchTo(mainHandle);
@@ -2511,6 +2522,7 @@ async function main() {
     if (enzymeHandle) {
       await s.switchTo(enzymeHandle);
       check("The enzyme library opens in its own window", await s.waitFor("document.querySelector('.sv-libwin h1')?.textContent.includes('Enzyme library')", 10000));
+      await checkFilePermissions("Enzyme library");
       // The list is read before anything can be added to it.
       await s.waitFor("document.querySelector('.sv-libwin .sv-count')?.textContent !== ''", 5000);
       await s.click("//button[normalize-space(.)='Add enzyme…']", "xpath");
@@ -3436,6 +3448,7 @@ async function main() {
     if (settingsHandle) {
       await s.switchTo(settingsHandle);
       check("Settings window opens", await s.waitFor("document.querySelector('.ps-settings')", 10000));
+      await checkFilePermissions("Settings");
       check("It opens at the tab another window asked for", await s.waitFor(tabShown("Sequencing"), 5000), await s.exec("return document.querySelector('[role=tab][aria-selected=true]')?.textContent ?? null"));
       await s.shot("09-settings");
       // Settings is in tabs; the Tm method is under Primers.

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "settings",
+  "description": "Settings tab requests, preference changes and the privacy link",
+  "webviews": ["settings"],
+  "permissions": ["settings-tab", "preferences"]
+}

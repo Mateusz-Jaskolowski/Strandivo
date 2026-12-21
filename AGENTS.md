@@ -586,6 +586,14 @@ when it reads files there; the ones in `docs/agents/` are read when the task nee
 
 ## Traps
 
+- **Desktop file access**: keep the application permissions in `src-tauri/permissions/windows.toml`
+  and grant them by local webview label in `src-tauri/capabilities/`. Only Main takes
+  paths from the page, including paths kept for Save, recent files, Home and reads.
+  Each library opens its picker and reads or writes the selection in one shell call
+  (`src-tauri/src/library_files.rs`). Keep file paths and general event emission out of
+  the secondary windows. Settings and primer changes use fixed notifications so only
+  the shell can send menu and file-open events. Test the resolved permissions in
+  `src-tauri/src/lib.rs` when adding a command or a window.
 - **Printing from WKWebView** (macOS) must run modally for its window
   (`runOperationModalForWindow`, as wry's Print… and `src-tauri/src/pdf_macos.rs` do): the
   blocking `runOperation` wrote blank pages without end in a test program; the likely cause

@@ -291,15 +291,20 @@ and CI checks that they exist.
   pair", as "other bases" would mislead. The Tm itself, and what a primer or product
   accepts, are as before.
 - **Primer inspector & unified Primer Dialog** (`src/views/inspector.ts`,
-  `src/views/primerDialog.ts`, `src/lib/primerInsert.ts`): the inspector is read-first
-  (colour badge popover, hoisted warnings matching `report.checks`, styled sequence + Copy,
-  `sv-facts`, wrapped alignment, Checks, compatible Pairs opening `openPcrDialog` with `p:<id>`
-  keys, and editable Note). Creating (`⌘R` forward, `⇧⌘R` reverse on desktop; `Align Sequencing
-  Reads…` moved to `⇧⌘A`; right-click; toolbar; `Add by sequence…`) and editing (`Edit primer…`,
-  double-click on a primer) share `openPrimerDialog`. Keep the draft's `savedSite` (coordinates
-  + strand) separate from preview site navigation so inspecting a partial off-target never
-  moves the saved site or shifts `primerReport`'s reference. Library persistence preserves
-  `color` (`parseLibraryJson` in `src/lib/library.ts`) and deduplicates by name + sequence
+  `src/views/primerDialog.ts`, `src/lib/primerInsert.ts`, `src/lib/primerDuplicate.ts`):
+  the inspector is read-first (colour badge popover, hoisted warnings matching
+  `report.checks`, styled sequence + Copy, `sv-facts`, wrapped alignment, Checks,
+  compatible Pairs opening `openPcrDialog` with `p:<id>` keys, and editable Note).
+  Creating (`⌘R` forward, `⇧⌘R` reverse on desktop; `Align Sequencing Reads…` moved to
+  `⇧⌘A`; right-click; toolbar; `Add by sequence…`), editing (`Edit primer…`, double-click
+  on a primer) and duplicating (`Duplicate primer…` in the primer right-click menu) share
+  `openPrimerDialog`. Duplicate mode keeps `editing` null so submit adds a new primer
+  with an independent id and cloned metadata (`buildDuplicatePrimer`), while starting with
+  the original's `savedSite` locked via `placeEdited` so sequence edits stay anchored and
+  Cancel leaves the original intact. Keep the draft's `savedSite` (coordinates + strand)
+  separate from preview site navigation so inspecting a partial off-target never moves the
+  saved site or shifts `primerReport`'s reference. Library persistence preserves `color`
+  (`parseLibraryJson` in `src/lib/library.ts`) and deduplicates by name + sequence
   (`libraryMatch`, matching `newEntries`).
 
 ## Decisions (and why)

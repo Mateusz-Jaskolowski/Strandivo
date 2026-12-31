@@ -1129,3 +1129,103 @@ ORIGIN
   assert.equal(protein(features[0], sequence), "E");
   assert.equal((await reopen(save(doc))).data.sequence, sequence);
 });
+
+test("duplicated primers sharing identical coordinates and bases survive GenBank save and reopen", async () => {
+  const sequence = synthetic(240);
+  const doc = bare("dup-primers", sequence, true);
+  const fwdBases = basesIn(sequence, { start: 20, end: 39 });
+  const revBases = reverseComplement(basesIn(sequence, { start: 80, end: 99 }));
+  const oriBases = basesIn(sequence, { start: 230, end: 9 });
+  const primers: SeqPrimer[] = [
+    {
+      id: "p-fwd-1",
+      name: "Fwd",
+      start: 20,
+      end: 39,
+      strand: 1,
+      bases: fwdBases,
+      color: "#6FAEE0",
+      notes: { note: ["Original forward", "Line two"] },
+      raw: {}
+    },
+    {
+      id: "p-fwd-2",
+      name: "Fwd copy",
+      start: 20,
+      end: 39,
+      strand: 1,
+      bases: fwdBases,
+      color: "#6CC2B0",
+      notes: { note: ["Duplicate forward", "Second line"] },
+      raw: {}
+    },
+    {
+      id: "p-rev-1",
+      name: "Rev",
+      start: 80,
+      end: 99,
+      strand: -1,
+      bases: revBases,
+      color: "#8CC46B",
+      notes: { note: ["Original reverse", "Tube A"] },
+      raw: {}
+    },
+    {
+      id: "p-rev-2",
+      name: "Rev copy",
+      start: 80,
+      end: 99,
+      strand: -1,
+      bases: revBases,
+      color: "#B39DDB",
+      notes: { note: ["Duplicate reverse", "Tube B"] },
+      raw: {}
+    },
+    {
+      id: "p-ori-1",
+      name: "Across",
+      start: 230,
+      end: 9,
+      strand: 1,
+      bases: oriBases,
+      color: "#E8A83E",
+      notes: { note: ["Origin original", "Check 1"] },
+      raw: {}
+    },
+    {
+      id: "p-ori-2",
+      name: "Across copy",
+      start: 230,
+      end: 9,
+      strand: 1,
+      bases: oriBases,
+      color: "#D98BC5",
+      notes: { note: ["Origin duplicate", "Check 2"] },
+      raw: {}
+    }
+  ];
+  const saved = save(doc, { ...doc.data, primers });
+  const again = await reopen(saved);
+  assert.equal(again.data.primers.length, primers.length);
+  assert.equal(new Set(again.data.primers.map(p => p.id)).size, primers.length, "distinct ids after reopen");
+  assert.deepEqual(
+    again.data.primers.map(p => ({
+      name: p.name,
+      start: p.start,
+      end: p.end,
+      strand: p.strand,
+      bases: p.bases,
+      color: p.color?.toUpperCase(),
+      note: p.notes.note
+    })),
+    primers.map(p => ({
+      name: p.name,
+      start: p.start,
+      end: p.end,
+      strand: p.strand,
+      bases: p.bases,
+      color: p.color?.toUpperCase(),
+      note: p.notes.note
+    }))
+  );
+});

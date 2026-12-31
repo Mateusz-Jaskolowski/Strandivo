@@ -173,11 +173,11 @@ when it reads files there; the ones in `docs/agents/` are read when the task nee
   there are five; a task with a start and an end (design primers, a PCR product, adding
   from the library) is a dialog (`openDialog` in `src/ui/modal.ts`, see
   `src/views/primerDialogs.ts`); so is a closer look at one thing too big for the
-  inspector, such as a primer (`src/views/primerDialog.ts`: creating or editing a primer
-  with live double-stranded context, end dragging, restriction-site/codon/tag insertion
-  from `src/lib/primerInsert.ts`, binding-site switcher and live checks, opened from
-  `Edit primer…`, a double-click on a primer, `Add by sequence…`, or `⌘R`/`⇧⌘R` on
-  desktop), a protein (`src/views/proteinDialog.ts`: its figure, numbered sequence
+  inspector, such as a primer (`src/views/primerDialog.ts`: creating, editing or
+  duplicating a primer with live double-stranded context, end dragging,
+  restriction-site/codon/tag insertion from `src/lib/primerInsert.ts`, binding-site
+  switcher and live checks, opened from `Edit primer…`, `Duplicate primer…`, a
+  double-click on a primer, `Add by sequence…`, or `⌘R`/`⇧⌘R` on desktop), a protein (`src/views/proteinDialog.ts`: its figure, numbered sequence
   and properties) and a restriction enzyme (`src/views/enzymeDialog.ts`: its cut on both
   strands, suppliers, isoschizomers and sites), opened from its section there, its
   right-click menu, or a double-click on the thing itself on the map or in the Sequence

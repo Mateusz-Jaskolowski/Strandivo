@@ -190,6 +190,9 @@ function run(host: ContextMenuHost, chosen: MenuItem, target: MenuTarget, onMap:
     case "edit-primer":
       if (primer) openPrimerDialog(ctx, { mode: "edit", primerId: primer.id });
       return;
+    case "duplicate-primer":
+      if (primer) openPrimerDialog(ctx, { mode: "duplicate", primerId: primer.id });
+      return;
     case "digest":
       if (target.kind === "cutsite") host.digest(digestEnzymes(target.id, store.selection.enzymes));
       return;

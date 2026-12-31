@@ -23,6 +23,7 @@ lack a quality score.
 
 - **Settings in tabs.** Settings remembers the last tab you used. Links from Info and
   Reads go straight to the relevant tab.
+- The browser tab now shows the Strandivo icon.
 - **Preview updates.** On desktop, turn on Include preview updates in Settings → Updates
   and privacy to see release candidates. Each preview links to its notes on GitHub. You
   choose when to install it. Turning previews off keeps your installed version until a

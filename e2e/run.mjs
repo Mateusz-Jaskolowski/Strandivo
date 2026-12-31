@@ -3168,6 +3168,163 @@ async function main() {
     await sleep(300);
     const barFollows = await s.exec("return document.querySelector('.sv-aln-bar').scrollLeft === document.querySelector('.sv-aln-scroll').scrollLeft");
     check("The alignment's scroll bar stays in view and is in step with the traces", bar.inPane && bar.fromBar === 0 && bar.width === 0 && barFollows, JSON.stringify({ ...bar, barFollows }));
+    // Protein regions in the alignment header: hidden when none exist, off by default when
+    // present, display-only (zero realignment or edits), independent of Translation, and
+    // remembered across reopening.
+    const readAlnState = () =>
+      s.exec(`
+        const aln = document.querySelector('.sv-aln');
+        const chip = Array.from(document.querySelectorAll('.sv-reads-aln .sv-chip')).find(b => b.textContent.trim() === 'Regions');
+        const head = document.querySelector('.sv-aln-head');
+        const body = document.querySelector('.sv-aln-body');
+        const labels = Array.from(document.querySelectorAll('.sv-aln-head-names .sv-aln-name')).map(e => e.textContent.trim());
+        const errors = Array.from(document.querySelectorAll('.ps-toast-error')).map(t => t.textContent);
+        return {
+          hasChip: !!chip,
+          pressed: chip?.getAttribute('aria-pressed') ?? null,
+          bars: Number(aln?.dataset.regionBars ?? -1),
+          lanes: Number(aln?.dataset.regionLanes ?? -1),
+          headHeight: Number(aln?.dataset.headHeight ?? -1),
+          columns: Number(aln?.dataset.columns ?? 0),
+          readCodons: Number(aln?.dataset.readCodons ?? 0),
+          labels,
+          pinned: !!head?.classList.contains('sv-aln-head-pinned'),
+          share: body && body.clientHeight ? head.offsetHeight / body.clientHeight : 0,
+          busy: !!document.querySelector('.sv-reads.sv-busy'),
+          savedRegions: JSON.parse(localStorage.getItem('strandivo.reads') || '{}').regions ?? null,
+          errors
+        };`);
+    const noRegionsAln = await readAlnState();
+    check(
+      "The Regions chip is hidden in the Reads alignment when the document has no protein regions",
+      !noRegionsAln.hasChip && noRegionsAln.bars === 0 && noRegionsAln.lanes === 0 && !noRegionsAln.labels.includes("Regions"),
+      JSON.stringify(noRegionsAln)
+    );
+    await s.exec(`${doc}
+      const f = s.data.features.find(x => x.name === 'AmpR');
+      const r1 = 'Domain|Domain|10-120|:10-120||' + encodeURIComponent(JSON.stringify({ id: 'e2e-reads-r1', color: '#4F8FBA' }));
+      const r2 = 'Motif|Motif|30-60|:30-60||' + encodeURIComponent(JSON.stringify({ id: 'e2e-reads-r2', parentId: 'e2e-reads-r1', color: '#D99049' }));
+      s.apply({ ...s.data, features: s.data.features.map(x => x.id === f.id ? { ...x, notes: { ...x.notes, strandivo_regions: [r1, r2] } } : x) }, 'Add protein regions for Reads check');`);
+    await s.waitFor("!document.querySelector('.sv-reads.sv-busy') && Number(document.querySelector('.sv-aln')?.dataset.columns) > 2600", 15000);
+    await sleep(300);
+    const regOff = await readAlnState();
+    check(
+      "With protein regions, the Regions chip is shown and off by default",
+      regOff.hasChip && regOff.pressed === "false" && regOff.bars === 0 && regOff.lanes === 0 && !regOff.labels.includes("Regions") && regOff.headHeight === noRegionsAln.headHeight,
+      JSON.stringify(regOff)
+    );
+    await s.exec("window.__e2eRegBefore = { data: window.__strandivo.store.data, dirty: window.__strandivo.isDirty() };");
+    await s.click("//*[contains(@class,'sv-reads-aln')]//button[normalize-space(.)='Regions']", "xpath");
+    await sleep(300);
+    const regOn = await readAlnState();
+    const regUntouched = await s.exec("return window.__strandivo.store.data === window.__e2eRegBefore.data && window.__strandivo.isDirty() === window.__e2eRegBefore.dirty;");
+    check(
+      "Toggling Regions on shows region lanes in the header without realigning or editing the document",
+      regOn.pressed === "true" && regOn.bars === 2 && regOn.lanes === 2 && regOn.headHeight === regOff.headHeight + 40 &&
+        regOn.labels.includes("Regions") && !regOn.busy && regOn.savedRegions === true && regUntouched && !regOn.errors.length,
+      JSON.stringify({ regOn, regUntouched, expectedHead: regOff.headHeight + 40 })
+    );
+    await s.click("//*[contains(@class,'sv-reads-aln')]//button[normalize-space(.)='Translation']", "xpath");
+    const transOnReady = await s.waitFor("Number(document.querySelector('.sv-aln')?.dataset.readCodons) > 50", 5000);
+    const regWithTrans = await readAlnState();
+    await s.click("//*[contains(@class,'sv-reads-aln')]//button[normalize-space(.)='Translation']", "xpath");
+    await sleep(300);
+    const regAfterTrans = await readAlnState();
+    check(
+      "Regions stays independent when Translation is toggled on and off",
+      transOnReady && regWithTrans.pressed === "true" && regWithTrans.bars === 2 && regWithTrans.lanes === 2 && regWithTrans.headHeight === regOn.headHeight &&
+        regAfterTrans.pressed === "true" && regAfterTrans.bars === 2 && regAfterTrans.lanes === 2 && regAfterTrans.headHeight === regOn.headHeight,
+      JSON.stringify({ regWithTrans, regAfterTrans })
+    );
+    const regScrolled = await s.exec(`
+      const scroller = document.querySelector('.sv-aln-scroll');
+      const body = document.querySelector('.sv-aln-body');
+      const left0 = scroller.scrollLeft;
+      scroller.scrollLeft = left0 + 240;
+      const movedX = scroller.scrollLeft > left0;
+      body.scrollTop = body.scrollHeight;
+      scroller.scrollLeft = left0;
+      body.scrollTop = 0;
+      const split = document.querySelector('.sv-aln-split');
+      const names = document.querySelector('.sv-aln-head-names');
+      const w0 = Math.round(names.getBoundingClientRect().width);
+      split.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      const w1 = Math.round(names.getBoundingClientRect().width);
+      split.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+      const w2 = Math.round(names.getBoundingClientRect().width);
+      const aln = document.querySelector('.sv-aln');
+      const errors = Array.from(document.querySelectorAll('.ps-toast-error')).map(t => t.textContent);
+      return { movedX, w0, w1, w2, bars: Number(aln.dataset.regionBars), lanes: Number(aln.dataset.regionLanes), headHeight: Number(aln.dataset.headHeight), errors };`);
+    await s.click("//*[contains(@class,'sv-reads-cov')]//button[starts-with(normalize-space(.),'Differences')]", "xpath");
+    await sleep(250);
+    if (!(await s.exec("return document.querySelector('.sv-reads-aln').hidden"))) await s.click("button[aria-label='Close alignment']");
+    const regAlnClosed = await s.exec("return document.querySelector('.sv-reads-aln').hidden");
+    await s.click(".sv-reads-diffs tbody td");
+    await sleep(300);
+    const regAlnReopened = await readAlnState();
+    await s.exec("const d = document.querySelector('.sv-reads-divider'); for (let i = 0; i < 40; i++) d.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));");
+    const unpinnedOver40 = await s.waitFor("!document.querySelector('.sv-aln-head').classList.contains('sv-aln-head-pinned')", 3000);
+    await s.exec("const d = document.querySelector('.sv-reads-divider'); for (let i = 0; i < 40; i++) d.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));");
+    const repinnedUnder40 = await s.waitFor("document.querySelector('.sv-aln-head').classList.contains('sv-aln-head-pinned')", 3000);
+    const pinErrors = await s.exec("return Array.from(document.querySelectorAll('.ps-toast-error')).map(t => t.textContent)");
+    await s.click("//*[contains(@class,'sv-reads-cov')]//button[normalize-space(.)='Coverage']", "xpath");
+    await sleep(300);
+    await s.exec("window.__strandivo.saveSettings({ appearance: 'dark' })");
+    const regDarkReady = await s.waitFor("document.documentElement.dataset.theme === 'dark'", 5000);
+    await sleep(200);
+    const regDark = await readAlnState();
+    await s.exec("window.__strandivo.saveSettings({ appearance: 'light' })");
+    await s.waitFor("document.documentElement.dataset.theme === 'light'", 5000);
+    await sleep(200);
+    check(
+      "Regions survive scrolling, resizing across the pinning threshold, reopening from a table and theme changes",
+      regScrolled.movedX && regScrolled.w1 > regScrolled.w0 && regScrolled.w2 === regScrolled.w0 && regScrolled.bars === 2 && regScrolled.lanes === 2 &&
+        regScrolled.headHeight === regOn.headHeight && !regScrolled.errors.length &&
+        regAlnClosed && regAlnReopened.pressed === "true" && regAlnReopened.bars === 2 && regAlnReopened.headHeight === regOn.headHeight &&
+        unpinnedOver40 && repinnedUnder40 && !pinErrors.length &&
+        regDarkReady && regDark.pressed === "true" && regDark.bars === 2 && regDark.lanes === 2 && regDark.headHeight === regOn.headHeight && !regDark.errors.length,
+      JSON.stringify({ regScrolled, regAlnClosed, regAlnReopened, unpinnedOver40, repinnedUnder40, pinErrors, regDark })
+    );
+    // Reopen the file to verify the Regions preference is remembered, preserved when a
+    // file has no regions, and cleanly restores headHeight when turned back off.
+    await s.execAsync("const done = arguments[arguments.length - 1]; window.__strandivo.saveAs(arguments[0]).then(() => done('ok'), e => done(String(e)));", savedPath);
+    await s.exec("window.__strandivo.closeTab()");
+    await s.waitFor("window.__strandivo.tabs().length === 0", 5000);
+    await s.exec(`window.__strandivo.open([${JSON.stringify(savedPath)}])`);
+    await s.waitFor("window.__strandivo.tabs().length === 1 && window.__strandivo.store", 15000);
+    await s.exec("window.__strandivo.setView('reads')");
+    await s.waitFor("document.querySelectorAll('.sv-read-card').length === 3 && !document.querySelector('.sv-reads.sv-busy') && Number(document.querySelector('.sv-aln')?.dataset.columns) > 2600", 30000);
+    await sleep(300);
+    const regReopened = await readAlnState();
+    await s.exec(`${doc}
+      const f = s.data.features.find(x => x.name === 'AmpR');
+      const { strandivo_regions: _, ...rest } = f.notes;
+      s.apply({ ...s.data, features: s.data.features.map(x => x.id === f.id ? { ...x, notes: rest } : x) }, 'Remove temporary protein regions');`);
+    await s.waitFor("!document.querySelector('.sv-reads.sv-busy') && Number(document.querySelector('.sv-aln')?.dataset.columns) > 2600", 15000);
+    await sleep(200);
+    const regPreserved = await readAlnState();
+    await s.exec(`${doc} s.undo();`);
+    await s.waitFor("!document.querySelector('.sv-reads.sv-busy') && Number(document.querySelector('.sv-aln')?.dataset.columns) > 2600", 15000);
+    await sleep(200);
+    const regBack = await readAlnState();
+    await s.click("//*[contains(@class,'sv-reads-aln')]//button[normalize-space(.)='Regions']", "xpath");
+    await sleep(300);
+    const regRestored = await readAlnState();
+    check(
+      "The Regions preference is remembered on reopen, kept while hidden, and restores header height when turned off",
+      regReopened.hasChip && regReopened.pressed === "true" && regReopened.bars === 2 && regReopened.lanes === 2 && regReopened.headHeight === regOn.headHeight &&
+        !regPreserved.hasChip && regPreserved.bars === 0 && regPreserved.headHeight === regOff.headHeight && regPreserved.savedRegions === true &&
+        regBack.hasChip && regBack.pressed === "true" && regBack.bars === 2 &&
+        regRestored.pressed === "false" && regRestored.bars === 0 && regRestored.lanes === 0 && regRestored.headHeight === regOff.headHeight && !regRestored.labels.includes("Regions") && regRestored.savedRegions === false,
+      JSON.stringify({ regReopened, regPreserved, regBack, regRestored })
+    );
+    await s.exec(`${doc}
+      const f = s.data.features.find(x => x.name === 'AmpR');
+      const { strandivo_regions: _, ...rest } = f.notes;
+      s.apply({ ...s.data, features: s.data.features.map(x => x.id === f.id ? { ...x, notes: rest } : x) }, 'Restore AmpR without temporary regions');`);
+    await s.waitFor("!document.querySelector('.sv-reads.sv-busy') && Number(document.querySelector('.sv-aln')?.dataset.columns) > 2600", 15000);
+    await s.execAsync("const done = arguments[arguments.length - 1]; window.__strandivo.saveAs(arguments[0]).then(() => done('ok'), e => done(String(e)));", savedPath);
+    await sleep(400);
     // The toolbar's panel buttons hide the Reads tab's own list and inspector, which give
     // the alignment their room, and leave the map's outline as it was.
     const readsPanels = () =>

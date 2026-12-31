@@ -142,10 +142,18 @@ and CI checks that they exist.
   Shift or the scroll bar. A wheel that turned sideways at the last row was tried and
   found confusing. That scroll bar (`fitBar`) is a separate element under the rows, kept
   in step with the traces' scroller, whose own bar would sit under the last row. The
-  alignment's ruler, features, translation and reference are a strip with its own canvas,
-  pinned over the rows (`pin`) unless it would take over 40% of the pane. Pinning watches
-  the whole view, not the part that scrolls: `fitBar` changes that part's height inside a
-  resize observer, which WebKit reports as a loop. The reads' canvas covers only the rows
+  alignment's ruler, features, protein regions, translation and reference are a strip with
+  its own canvas, pinned over the rows (`pin`) unless it would take over 40% of the pane.
+  Pinning watches the whole view, not the part that scrolls: `fitBar` changes that part's
+  height inside a resize observer, which WebKit reports as a loop. Protein regions in the
+  alignment (`src/lib/alignRegions.ts`) come directly from real CDS features'
+  `/strandivo_regions` (never `legacyFeatures()`), split across the origin with `pieces`
+  before mapping inclusive endpoints through `columnOf`, and sit below Features when the
+  alignment's Regions chip is on. The chip is off by default, remembered independently in
+  `strandivo.reads`, hidden when the document has no drawable protein regions (without
+  clearing the stored preference), and display-only: toggling it updates only the header
+  and shifts existing read rows without realigning or recomputing read rows. The reads'
+  canvas covers only the rows
   near the pane (`readsSpan`), as a plate of traces drawn whole took hundreds of megabytes
   and WebKit draws a canvas above 268 million pixels blank. Read names leave out the
   start every read shares, such as a date (`sharedPrefix` in `src/lib/readNames.ts`); the

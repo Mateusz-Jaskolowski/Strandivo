@@ -76,6 +76,9 @@ lack a quality score.
   bottom of dialogs.
 - **Read quality.** Reads and clones now show which differences lack a quality score.
   Copied summaries count scored and unscored differences separately.
+- **Protein regions in Reads.** Turn on Regions in the alignment header to show protein
+  regions below features alongside your reads. The toggle appears whenever the sequence
+  has protein regions and remembers your choice.
 - **Read groups.** When several reads come from one file, reopening a check or the
   original document keeps your groups and read order. Removed reads stay out. If
   alignment fails after regrouping, Reads clears the old results and lets you retry with

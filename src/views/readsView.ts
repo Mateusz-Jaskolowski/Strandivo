@@ -14,6 +14,7 @@ import { panelSplitter } from "../panelWidths.ts";
 import type { DocContext } from "../doc/context.ts";
 import { featureStyles } from "../doc/analysis.ts";
 import { layoutAlignment, type AlignmentLayout } from "../lib/alignLayout.ts";
+import { hasDrawableRegions } from "../lib/alignRegions.ts";
 import { describeDifference, featureContains, featureCoverage, type Consequence } from "../lib/genetics.ts";
 import { deleteRange, insertBases, replaceRange, type SeqFeature } from "../lib/seqdata.ts";
 import { variableFeatures } from "../lib/variable.ts";
@@ -77,20 +78,21 @@ const OV_ROW = 16;
  * region (by name). `split`: height of a table above the alignment when both show;
  * `coverSplit`: the same for the coverage map, which needs a different height.
  */
-function loadOptions(): { traces: boolean; quality: boolean; translation: boolean; view?: TopView; groupBy?: string; split?: number; coverSplit?: number } {
+function loadOptions(): { traces: boolean; quality: boolean; translation: boolean; regions: boolean; view?: TopView; groupBy?: string; split?: number; coverSplit?: number } {
   try {
     const o = JSON.parse(localStorage.getItem(OPTIONS_KEY) || "{}");
     return {
       traces: o.traces !== false,
       quality: o.quality !== false,
       translation: o.translation === true,
+      regions: o.regions === true,
       ...(TOP_VIEWS.includes(o.view) ? { view: o.view } : {}),
       ...(typeof o.groupBy === "string" ? { groupBy: o.groupBy } : {}),
       ...(typeof o.split === "number" ? { split: o.split } : {}),
       ...(typeof o.coverSplit === "number" ? { coverSplit: o.coverSplit } : {})
     };
   } catch {
-    return { traces: true, quality: true, translation: false };
+    return { traces: true, quality: true, translation: false, regions: false };
   }
 }
 
@@ -330,7 +332,9 @@ export class ReadsView {
     }).observe(this.overview);
     reads.onChange(() => this.refresh());
     ctx.store.subscribe(c => {
-      if (c.data && this.visible) this.renderInspector();
+      if (!c.data) return;
+      this.renderAlignmentHead();
+      if (this.visible) this.renderInspector();
     });
     this.refresh();
   }
@@ -1672,7 +1676,7 @@ export class ReadsView {
       h("span", { class: "sv-pane-note" }, count ? (this.siteIndex >= 0 ? `Difference ${this.siteIndex + 1} of ${count}` : plural(count, "difference")) : "No differences"),
       h("button", { type: "button", class: "sv-icon-btn sv-icon-btn-small", "aria-label": "Next difference", disabled: !count, onclick: () => this.stepSite(1) }, iconSvg("chevronRight", 15))
     );
-    const toggle = (key: "traces" | "quality" | "translation", label: string) =>
+    const toggle = (key: "traces" | "quality" | "translation" | "regions", label: string) =>
       h(
         "button",
         {
@@ -1693,8 +1697,9 @@ export class ReadsView {
         checkIcon(),
         label
       );
+    const regions = hasDrawableRegions(this.ctx.store.data) && toggle("regions", "Regions");
     const close = this.topView() !== "coverage" && h("button", { type: "button", class: "sv-icon-btn sv-icon-btn-small", "aria-label": "Close alignment", title: "Close alignment", onclick: () => this.closeAlignment() }, iconSvg("x", 15));
-    this.alnHead.replaceChildren(h("h2", { class: "sv-pane-title" }, "Alignment"), this.rangeLabel, nav, h("span", { class: "sv-push" }), toggle("traces", "Traces"), toggle("quality", "Quality"), toggle("translation", "Translation"), close || "");
+    this.alnHead.replaceChildren(h("h2", { class: "sv-pane-title" }, "Alignment"), this.rangeLabel, nav, h("span", { class: "sv-push" }), toggle("traces", "Traces"), toggle("quality", "Quality"), toggle("translation", "Translation"), regions || "", close || "");
   }
 
   private stepSite(dir: 1 | -1) {

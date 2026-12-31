@@ -1,10 +1,11 @@
 // Copyright (C) 2026 Mateusz Jaskolowski and Strandivo contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The Reads tab's alignment: ruler, features, translation and reference on top, then each
-// read with its trace, quality bars and bases. Drawn on canvases, and only the columns in
-// view, so long alignments scroll smoothly. The top part has its own canvas and stays in
-// place while the reads scroll under it, unless it would take too much of a short pane.
+// The Reads tab's alignment: ruler, features, regions, translation and reference on top,
+// then each read with its trace, quality bars and bases. Drawn on canvases, and only the
+// columns in view, so long alignments scroll smoothly. The top part has its own canvas
+// and stays in place while the reads scroll under it, unless it would take too much of a
+// short pane.
 
 import { h } from "../ui/dom.ts";
 import { splitter } from "../ui/splitter.ts";
@@ -12,6 +13,7 @@ import { codons, featureStyles, isCds, orfFeature, orfs } from "../doc/analysis.
 import type { DocContext } from "../doc/context.ts";
 import { selectedRanges } from "../lib/selection.ts";
 import { firstAtOrAfter, refPosAtColumn, stackInLanes, type AlignedTrack, type AlignmentLayout } from "../lib/alignLayout.ts";
+import { layoutAlignmentRegions, type AlignmentRegionBar } from "../lib/alignRegions.ts";
 import { peakRatios } from "../lib/chromatogram.ts";
 import { frameChains } from "../lib/genetics.ts";
 import { DOUBLE_PEAK } from "../lib/mixes.ts";
@@ -88,6 +90,7 @@ export interface TraceOptions {
   traces: boolean;
   quality: boolean;
   translation: boolean;
+  regions: boolean;
 }
 
 /** What a read's clone says about translating it. */
@@ -184,12 +187,15 @@ export class TraceView {
   private options: TraceOptions;
   private rows: TrackRow[] = [];
   private bars: FeatureBar[] = [];
+  private regionBars: AlignmentRegionBar[] = [];
   /** The ORF last built for, to tell when another gets selected. */
   private orfId: string | undefined;
   private codonMarks: CodonMark[] = [];
   private aaLanes = 0;
   private lanes = 0;
+  private regionLanes = 0;
   private yFeatures = 0;
+  private yRegions = -1;
   private yAa = -1;
   private yRef = 0;
   /** Height of the top part; the reads' canvas and names start below it. */
@@ -210,7 +216,7 @@ export class TraceView {
     this.ctx = ctx;
     this.offTheme = onThemeChanged(() => this.requestDraw());
     this.cb = cb;
-    this.options = options;
+    this.options = { traces: options.traces, quality: options.quality, translation: options.translation, regions: options.regions };
     this.headNames = h("div", { class: "sv-aln-names sv-aln-head-names" });
     this.headCanvas = h("canvas", { class: "sv-aln-head-canvas" }) as HTMLCanvasElement;
     this.head = h("div", { class: "sv-aln-head" }, this.headNames, h("div", { class: "sv-aln-head-track" }, this.headCanvas));
@@ -272,10 +278,12 @@ export class TraceView {
       { passive: true }
     );
     ctx.store.subscribe(c => {
+      if (c.data && this.layout) this.updateRegions();
       if (!c.selection) return;
       if (this.visible && this.layout && this.selectedOrf()?.id !== this.orfId) this.build();
       this.requestDraw();
     });
+    this.syncHeadAttributes();
     this.installPointer();
     this.installWheel();
   }
@@ -292,7 +300,18 @@ export class TraceView {
   }
 
   setOptions(o: TraceOptions) {
-    this.options = o;
+    const prev = this.options;
+    this.options = { traces: o.traces, quality: o.quality, translation: o.translation, regions: o.regions };
+    if (
+      this.layout &&
+      prev.regions !== this.options.regions &&
+      prev.traces === this.options.traces &&
+      prev.quality === this.options.quality &&
+      prev.translation === this.options.translation
+    ) {
+      this.updateRegions();
+      return;
+    }
     this.build();
   }
 
@@ -430,14 +449,94 @@ export class TraceView {
     return out.map(x => ({ y: y + lanes.indexOf(x.lane) * AA_H, forward: x.forward, translation: x.translation }));
   }
 
+  private computeRegions() {
+    const L = this.layout;
+    if (!L || !this.options.regions) {
+      this.regionBars = [];
+      this.regionLanes = 0;
+      return;
+    }
+    const laid = layoutAlignmentRegions(this.ctx.store.data, L);
+    this.regionBars = laid.bars;
+    this.regionLanes = laid.lanes;
+  }
+
+  /** Positions the header tracks and sets `headH`; returns `headH`. */
+  private layoutHead(): number {
+    let y = RULER_H;
+    this.yFeatures = y;
+    y += this.lanes * LANE_H + (this.lanes ? 4 : 0);
+    this.yRegions = this.regionLanes ? y : -1;
+    y += this.regionLanes * LANE_H + (this.regionLanes ? 4 : 0);
+    this.yAa = this.codonMarks.length ? y : -1;
+    y += this.aaLanes * AA_H;
+    this.yRef = y;
+    y += REF_H;
+    // Its last pixel is the line under the reference.
+    this.headH = y + 1;
+    return this.headH;
+  }
+
+  private syncHeadAttributes() {
+    this.el.dataset.regionBars = String(this.regionBars.length);
+    this.el.dataset.regionLanes = String(this.regionLanes);
+    this.el.dataset.headHeight = String(this.headH);
+  }
+
+  /**
+   * Recomputes only the header's protein-region lanes and shifts existing read rows by the
+   * header height change, keeping read flags and translations untouched.
+   */
+  private updateRegions() {
+    const L = this.layout;
+    if (!L) return;
+    const oldHeadH = this.headH;
+    this.computeRegions();
+    const newHeadH = this.layoutHead();
+    const delta = newHeadH - oldHeadH;
+    if (delta !== 0) {
+      for (const row of this.rows) {
+        row.top += delta;
+        row.traceY += delta;
+        row.qualY += delta;
+        row.baseY += delta;
+        row.bottom += delta;
+        for (const t of row.translations) t.y += delta;
+      }
+      this.height += delta;
+      if (this.readsTop >= oldHeadH) this.readsTop += delta;
+    }
+    this.headNames.style.height = `${this.headH}px`;
+    this.buildHeadNames();
+    this.syncHeadAttributes();
+    this.pin();
+    this.fitBar();
+    this.requestDraw();
+  }
+
   private build() {
     const L = this.layout;
     this.rows = [];
     this.bars = [];
+    this.regionBars = [];
+    this.regionLanes = 0;
     this.codonMarks = [];
+    this.aaLanes = 0;
+    this.lanes = 0;
+    this.yFeatures = 0;
+    this.yRegions = -1;
+    this.yAa = -1;
+    this.yRef = 0;
+    this.headH = 0;
+    this.readsTop = 0;
+    this.height = 0;
     if (!L) {
       this.names.replaceChildren();
       this.headNames.replaceChildren();
+      this.headNames.style.height = "";
+      this.syncHeadAttributes();
+      this.pin();
+      this.fitBar();
       return;
     }
     const d = this.ctx.store.data;
@@ -462,19 +561,14 @@ export class TraceView {
     pieces.forEach((p, i) => this.bars.push({ ...p, lane: lanes[i] }));
     this.lanes = count;
 
+    // Protein regions of CDS features, when enabled.
+    this.computeRegions();
+
     // Codons of coding features.
     const frames = this.frames();
 
     // Rows.
-    let y = RULER_H;
-    this.yFeatures = y;
-    y += this.lanes * LANE_H + (this.lanes ? 4 : 0);
-    this.yAa = this.codonMarks.length ? y : -1;
-    y += this.aaLanes * AA_H;
-    this.yRef = y;
-    y += REF_H;
-    // Its last pixel is the line under the reference.
-    this.headH = y + 1;
+    let y = this.layoutHead() - 1;
     const minQ = this.cb.minQuality();
     for (const track of L.tracks) {
       const top = y + GAP;
@@ -495,6 +589,7 @@ export class TraceView {
     this.names.style.height = `${this.height - this.headH}px`;
     this.headNames.style.height = `${this.headH}px`;
     this.buildNames();
+    this.syncHeadAttributes();
     this.pin();
     this.fitBar();
     this.requestDraw();
@@ -566,14 +661,19 @@ export class TraceView {
     return flags;
   }
 
-  private buildNames() {
+  private buildHeadNames() {
     const label = (top: number, height: number, ...children: (Node | string)[]) =>
       h("div", { class: "sv-aln-name", style: { top: `${top}px`, height: `${height}px` } }, ...children);
     const heads: Node[] = [];
     if (this.lanes) heads.push(label(this.yFeatures, this.lanes * LANE_H, h("span", { class: "sv-aln-name-sub" }, "Features")));
+    if (this.yRegions >= 0) heads.push(label(this.yRegions, this.regionLanes * LANE_H, h("span", { class: "sv-aln-name-sub" }, "Regions")));
     if (this.yAa >= 0) heads.push(label(this.yAa, this.aaLanes * AA_H, h("span", { class: "sv-aln-name-sub" }, "Translation")));
     heads.push(label(this.yRef, REF_H, h("span", { class: "sv-aln-name-title" }, this.ctx.store.data.name || "Reference")));
     this.headNames.replaceChildren(...heads);
+  }
+
+  private buildNames() {
+    this.buildHeadNames();
     const items: Node[] = [];
     const active = this.cb.active();
     // Reads from one plate share a start, such as a date: it is left out, so the part
@@ -846,6 +946,43 @@ export class TraceView {
       }
     }
     g.textAlign = "center";
+
+    // Protein regions.
+    if (this.yRegions >= 0) {
+      g.font = `500 10.5px ${col.sans}`;
+      for (const b of this.regionBars) {
+        if (b.c1 < c0 || b.c0 > c1) continue;
+        const y = this.yRegions + b.lane * LANE_H + 3;
+        const x0 = X(b.c0) + 0.5;
+        const x1 = X(b.c1 + 1) - 0.5;
+        const bh = LANE_H - 6;
+        const bw = Math.max(0, x1 - x0);
+        const r = Math.min(2.5, bw / 2, bh / 2);
+        g.fillStyle = b.fill;
+        g.beginPath();
+        g.moveTo(x0 + r, y);
+        g.arcTo(x1, y, x1, y + bh, r);
+        g.arcTo(x1, y + bh, x0, y + bh, r);
+        g.arcTo(x0, y + bh, x0, y, r);
+        g.arcTo(x0, y, x1, y, r);
+        g.closePath();
+        g.fill();
+        // The name stays readable while the bar scrolls past.
+        const left = Math.max(x0 + 6, 6);
+        const room = x1 - left - 6;
+        if (room > 16) {
+          g.save();
+          g.beginPath();
+          g.rect(x0, y, bw, bh);
+          g.clip();
+          g.fillStyle = b.text;
+          g.textAlign = "left";
+          g.fillText(b.name, left, y + bh / 2 + 0.5);
+          g.restore();
+        }
+      }
+      g.textAlign = "center";
+    }
 
     // Translation.
     if (this.yAa >= 0) {

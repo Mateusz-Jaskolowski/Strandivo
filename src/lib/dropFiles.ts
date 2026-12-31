@@ -71,7 +71,7 @@ export function classifyTxtContent(bytes: Uint8Array): TxtDropContent {
   if (!trimmed) return "unsupported";
 
   // GenBank (single or multi-record) stored with a `.txt` extension: validate every record.
-  if (/^LOCUS\b/.test(trimmed)) {
+  if (/^LOCUS\s+/.test(trimmed)) {
     const lines = trimmed.split(/\r?\n/);
     let i = 0;
     let records = 0;
@@ -79,21 +79,26 @@ export function classifyTxtContent(bytes: Uint8Array): TxtDropContent {
       while (i < lines.length && !lines[i].trim()) i++;
       if (i >= lines.length) break;
       const locusLine = lines[i];
-      if (!/^\s*LOCUS\b/.test(locusLine)) return "unsupported";
-      // Reject explicitly declared protein GenBank records even if their letters overlap IUPAC DNA.
-      if (/\b\d+\s+aa\b/i.test(locusLine) || /\bPRT\b/.test(locusLine)) return "unsupported";
+      if (!/^\s*LOCUS\s+/.test(locusLine)) return "unsupported";
+      // Check only metadata fields after LOCUS <name> so DNA names like "p-PRT-1" stay valid.
+      const meta = locusLine.trim().split(/\s+/).slice(2);
+      const isProteinLocus = meta.some((tok, idx) =>
+        (tok.toLowerCase() === "aa" && idx > 0 && /^\d+$/.test(meta[idx - 1])) || tok === "PRT"
+      );
+      if (isProteinLocus) return "unsupported";
       i++;
       let foundOrigin = false;
       let bases = 0;
       let closed = false;
       while (i < lines.length) {
         const line = lines[i++];
-        if (/^\s*\/\//.test(line)) {
+        if (/^\s*\/\/(?:\s|$)/.test(line)) {
           closed = true;
           break;
         }
         if (!foundOrigin) {
-          if (/^\s*ORIGIN\b/.test(line)) foundOrigin = true;
+          if (/^\s*LOCUS(?:\s|$)/.test(line)) return "unsupported";
+          if (/^\s*ORIGIN(?:\s|$)/.test(line)) foundOrigin = true;
           continue;
         }
         if (!line.trim()) continue;

@@ -41,7 +41,7 @@ export async function parseSequenceFile(bytes: Uint8Array, path: string): Promis
   const rawText = binaryFile.test(name) ? "" : new TextDecoder().decode(bytes);
   const text = rawText.startsWith("\uFEFF") ? rawText.slice(1) : rawText;
   const trimmedStart = text.trimStart();
-  const genbank = /^LOCUS\b/.test(trimmedStart) ? normalizeJoinedComplements(text) : null;
+  const genbank = /^LOCUS\s+/.test(trimmedStart) ? normalizeJoinedComplements(text) : null;
   const fasta = !genbank && trimmedStart.startsWith(">") ? trimmedStart : null;
   const results = await anyToJson(genbank ?? fasta ?? toFile(bytes, name), { fileName: name, acceptParts: true });
   const ok = (results || []).filter(r => r && r.success && r.parsedSequence);
@@ -190,7 +190,7 @@ export async function parseReadFile(bytes: Uint8Array, path: string): Promise<Re
       return reads.map(r => ({ name: reads.length === 1 ? stem : r.name, sequence: r.sequence, qualities: r.qualities, chromatogram: null }));
     }
   }
-  if (trimmed.startsWith("LOCUS")) {
+  if (/^LOCUS\s+/.test(trimmed)) {
     const { sequences } = await parseSequenceFile(bytes, path);
     return sequences.map(s => ({ name: sequences.length === 1 ? stem : s.name || stem, sequence: String(s.sequence ?? ""), chromatogram: null }));
   }

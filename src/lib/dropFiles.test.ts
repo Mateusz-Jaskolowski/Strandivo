@@ -83,6 +83,18 @@ test("classifyTxtContent recognizes FASTQ-in-.txt as read-only and rejects unsup
     "unsupported"
   );
   assert.equal(
+    classifyTxtContent(bytesOf("LOCUS       sample 4 bp DNA linear\nORIGIN:\n        1 acgt\n//\n")),
+    "unsupported"
+  );
+  assert.equal(
+    classifyTxtContent(bytesOf("LOCUS:      sample 4 bp DNA linear\nORIGIN\n        1 acgt\n//\n")),
+    "unsupported"
+  );
+  assert.equal(
+    classifyTxtContent(bytesOf("LOCUS       first 4 bp DNA linear\nLOCUS       second 4 bp DNA linear\nORIGIN\n        1 acgt\n//\n")),
+    "unsupported"
+  );
+  assert.equal(
     classifyTxtContent(
       bytesOf("LOCUS       dna1 4 bp DNA linear\nORIGIN\n        1 acgt\n//\nLOCUS       dna2 4 bp DNA linear\nORIGIN\n        1 ggcc\n//\n")
     ),
@@ -108,6 +120,7 @@ test("accepted .txt formats agree between parseSequenceFile and parseReadFile", 
     { name: "iupac.txt", text: "RYSWKMBDHV\n", expected: ["RYSWKMBDHV"] },
     { name: "gapped.txt", text: "ACGT----GAT\n", expected: ["ACGTGAT"] },
     { name: "gb.txt", text: "LOCUS       sample 10 bp DNA linear\nORIGIN\n        1 atgcgtacgt\n//\n", expected: ["atgcgtacgt"] },
+    { name: "gb-prt-name.txt", text: "LOCUS       p-PRT-1 4 bp DNA linear\nORIGIN\n        1 acgt\n//\n", expected: ["acgt"] },
     { name: "gb-multi.txt", text: "LOCUS       s1 4 bp DNA linear\nORIGIN\n        1 acgt\n//\nLOCUS       s2 4 bp DNA linear\nORIGIN\n        1 ggcc\n//\n", expected: ["acgt", "ggcc"] }
   ];
   for (const c of cases) {

@@ -14,7 +14,7 @@ import { overhangText, type CutSite } from "../lib/enzymes.ts";
 import { cutCountText, methylationNote } from "../lib/methylation.ts";
 import { PRIMER_COLOURS } from "../lib/contextMenu.ts";
 import { libraryMatch } from "../lib/library.ts";
-import { overTmLimit, TM_APART } from "../lib/primerPairs.ts";
+import { hasDimerIssue, overTmLimit, pairDimerLabel, pairDimerWarnings, TM_APART } from "../lib/primerPairs.ts";
 import { frameLabel, type Orf } from "../lib/orfs.ts";
 import { gcPercent } from "../lib/labinfo.ts";
 import { changesText, primerReport, selectionTmText, tmLabel } from "../lib/primers.ts";
@@ -1053,20 +1053,29 @@ export class Inspector {
             const partner = pair.forward.id === p.id ? pair.reverse : pair.forward;
             const apart = pair.tmApart;
             const warnApart = overTmLimit(pair, TM_APART);
+            const dimerWarn = hasDimerIssue(pair);
+            const dimerLabel = dimerWarn ? pairDimerLabel(pair) : null;
+            const baseTitle = `Open PCR product for ${pair.forward.name} + ${pair.reverse.name}`;
+            const title = dimerWarn ? `${baseTitle} — ${pairDimerWarnings(pair.forward, pair.reverse).join(" ")}` : baseTitle;
             return h(
               "button",
               {
                 type: "button",
                 class: "sv-list-row sv-pair-row",
-                title: `Open PCR product for ${pair.forward.name} + ${pair.reverse.name}`,
+                title,
                 onclick: () => openPcrDialog(this.ctx, { forward: `p:${pair.forward.id}`, reverse: `p:${pair.reverse.id}` })
               },
               h("span", { class: "sv-pair-partner" }, primerIcon(partner.strand, primerColors(partner).color), partner.name),
               h(
                 "span",
-                { class: "sv-list-meta sv-mono" },
-                `${fmt(pair.length)} bp`,
-                apart !== null ? [" · ", h("span", { class: warnApart ? "sv-text-warn" : undefined }, `Δ${apart.toFixed(1)}°`)] : null
+                { class: "sv-list-meta sv-mono sv-pair-meta" },
+                h(
+                  "span",
+                  { class: "sv-pair-stats" },
+                  `${fmt(pair.length)} bp`,
+                  apart !== null ? [" · ", h("span", { class: warnApart ? "sv-text-warn" : undefined }, `Δ${apart.toFixed(1)}°`)] : null
+                ),
+                dimerLabel ? h("span", { class: "sv-text-warn sv-dimer-warn" }, iconSvg("warn", 13), dimerLabel) : null
               )
             );
           })

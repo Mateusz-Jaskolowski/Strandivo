@@ -21,6 +21,9 @@ A second Save includes edits made during the first, and you can undo lab field e
 The Reads tab keeps your groups when you reopen a check and shows which differences
 lack a quality score.
 
+- **Primer dimer warnings.** Primers → Pairs, the primer inspector’s Pairs list and the
+  PCR product dialog (including printed PCR plans) now flag cross-dimer and self-dimer
+  3′ pairing.
 - **Settings in tabs.** Settings remembers the last tab you used. Links from Info and
   Reads go straight to the relevant tab.
 - Selecting amino acids in a CDS now shows the amino-acid count beside the base length in

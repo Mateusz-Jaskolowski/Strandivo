@@ -234,12 +234,15 @@ export function longestRun(seq: string): number {
   return best;
 }
 
-/** Longest stretch at the 3′ end of `a` that can pair with any part of `b` (b written 5′→3′). */
+/** Longest stretch of definite bases (A, C, G, T/U) at the 3′ end of `a` that can pair with any part of `b` (b written 5′→3′). */
 export function threePrimeComplementarity(a: string, b: string): number {
   const x = dnaUpper(a);
-  const target = reverseComplement(dnaUpper(b));
+  // Ambiguous or non-DNA characters never count as definite Watson-Crick pairs.
+  const target = reverseComplement(dnaUpper(b)).replace(/[^ACGT]/g, "!");
   let best = 0;
   for (let k = 1; k <= x.length; k++) {
+    const ch = x[x.length - k];
+    if (ch !== "A" && ch !== "C" && ch !== "G" && ch !== "T") break;
     if (target.includes(x.slice(-k))) best = k;
     else break;
   }

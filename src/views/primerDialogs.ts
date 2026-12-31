@@ -25,7 +25,7 @@ import { loadSettings, onSettingsChanged, saveSettings } from "../settings.ts";
 import { COMMON_SEQUENCING_PRIMERS, libraryHits, type LibraryHit } from "../lib/library.ts";
 import { allProducts, pcrProduct, productDocument, type PcrProduct, type PlacedPrimer } from "../lib/pcr.ts";
 import { DEFAULT_DESIGN, designPairs, type DesignedPair, type DesignOptions } from "../lib/design.ts";
-import { TM_APART } from "../lib/primerPairs.ts";
+import { pairDimerWarnings, TM_APART } from "../lib/primerPairs.ts";
 import { cutCounts, ENZYME_FILTERS, TAIL_ENZYMES, type EnzymeSource, type EnzymeFilter } from "../lib/enzymes.ts";
 import { newId, rangeLength, rangeWithin, rangesOverlap, type Range, type SeqData, type SeqPrimer } from "../lib/seqdata.ts";
 import { orderText, primerListText, type ExportRow, type OrderFormat } from "../lib/primerTable.ts";
@@ -540,9 +540,8 @@ export function openPcrDialog(ctx: DocContext, preset: { forward?: string; rever
         warnings.push("This product assumes ambiguous bases match at the selected primer sites.");
       }
       if (tmF !== null && tmR !== null && Math.abs(tmF - tmR) > TM_APART) warnings.push(`The two Tms are more than ${TM_APART} °C apart.`);
-      // Either 3′ end extending on the other primer makes primer dimer instead of product.
-      const dimer = crossDimer(f.bases, r.bases);
-      if (dimer >= DIMER_BASES) warnings.push(`The two primers' 3′ ends pair with each other over ${dimer} bases, so they may make primer dimer.`);
+      // Either 3′ end pairing with the other primer or itself can make primer dimer instead of product.
+      warnings.push(...pairDimerWarnings(f, r));
       if (others.length) warnings.push(`These primers can also make ${plural(others.length, "other product")}: ${others.slice(0, 4).map(p => `${fmt(p.length)} bp`).join(", ")}${others.length > 4 ? ", …" : ""}.`);
       const stageBox = h("input", { type: "checkbox", checked: useTwo, "aria-label": "Anneal in two stages" }) as HTMLInputElement;
       stageBox.addEventListener("change", () => {

@@ -6,8 +6,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { overTmLimit, parseTmLimit, primerPairs, TM_APART, TM_APART_MAX, withinTmLimit, type PairInput } from "./primerPairs.ts";
+import { hasDimerIssue, overTmLimit, pairDimerLabel, pairDimerWarnings, parseTmLimit, primerPairs, TM_APART, TM_APART_MAX, withinTmLimit, type PairInput } from "./primerPairs.ts";
 import { MAX_PRODUCT, pcrProduct } from "./pcr.ts";
+import { DIMER_BASES } from "./primers.ts";
 import { reverseComplement, type SeqPrimer } from "./seqdata.ts";
 
 const puc19 = (): string => {
@@ -142,4 +143,107 @@ test("a kept limit is read back, or the usual 5 °C if it can't be one", () => {
   assert.equal(parseTmLimit(0), 0);
   assert.equal(parseTmLimit(99), TM_APART_MAX);
   for (const bad of [undefined, null, "", "abc", -1, NaN, Infinity, {}]) assert.equal(parseTmLimit(bad), TM_APART);
+});
+
+test("dimer helpers distinguish none, threshold boundary (3 vs 4+ bp), cross, self, and both", () => {
+  // No dimer (0 bp) and sub-threshold (3 bp cross-dimer): no issue, no label, no warnings.
+  assert.equal(hasDimerIssue({ crossDimer: 0, selfDimerForward: 0, selfDimerReverse: 0 }), false);
+  assert.equal(hasDimerIssue({ crossDimer: DIMER_BASES - 1, selfDimerForward: DIMER_BASES - 1, selfDimerReverse: DIMER_BASES - 1 }), false);
+  assert.equal(pairDimerLabel({ crossDimer: 3, selfDimerForward: 3, selfDimerReverse: 2 }), null);
+  assert.deepEqual(pairDimerWarnings({ name: "F", bases: "ACACACACACAC" }, { name: "R", bases: "AGAGAGAGAGAG" }), []);
+  // 3 bp cross-dimer (3′ end "GGG" pairs with "CCC" in reverse) stays below DIMER_BASES (4).
+  assert.deepEqual(pairDimerWarnings({ name: "F", bases: "AAAAAAAAAGGG" }, { name: "R", bases: "AAAAAAAAACCC" }), []);
+
+  // Cross-dimer at threshold (4 bp, both 3′ ends pair) and directional internal match (5 bp).
+  assert.equal(hasDimerIssue({ crossDimer: 4, selfDimerForward: 2, selfDimerReverse: 1 }), true);
+  assert.equal(pairDimerLabel({ crossDimer: 4, selfDimerForward: 2, selfDimerReverse: 1 }), "Cross 4 bp");
+  assert.deepEqual(pairDimerWarnings({ name: "F", bases: "AAAAAAAGGGG" }, { name: "R", bases: "AAAAAAACCCC" }), [
+    "Both primers' 3′ ends pair with the other primer over 4 bases, so they may make primer dimer."
+  ]);
+  // Reverse primer's 3′ end pairing internally with forward primer names only the reverse primer's 3′ end.
+  assert.deepEqual(pairDimerWarnings({ name: "F", bases: "CCCCCAAAAAA" }, { name: "R", bases: "AAAAAAGGGGG" }), [
+    "R's 3′ end pairs with F over 5 bases, so they may make primer dimer."
+  ]);
+  // Asymmetric mutual cross-dimer names both lengths accurately (F 3′ "CCCC" = 4 bp, R 3′ "GGGGGG" = 6 bp).
+  assert.deepEqual(pairDimerWarnings({ name: "F", bases: "CCCCCCAAAAACCCC" }, { name: "R", bases: "TTTTCGGGGGG" }), [
+    "Both primers' 3′ ends pair with the other primer (F over 4 bases, R over 6 bases), so they may make primer dimer."
+  ]);
+  // Identical primer names are disambiguated by strand in cross- and self-dimer warnings.
+  assert.deepEqual(pairDimerWarnings({ name: "P1", bases: "CCCCCAAAAAA" }, { name: "P1", bases: "AAAAAAGGGGG" }), [
+    "P1 (reverse)'s 3′ end pairs with P1 (forward) over 5 bases, so they may make primer dimer."
+  ]);
+  assert.deepEqual(pairDimerWarnings({ name: "P1", bases: "AAAAAACGCG" }, { name: "P1", bases: "TTTTTTGAATTC" }), [
+    "P1 (forward)'s 3′ end pairs with itself over 4 bases.",
+    "P1 (reverse)'s 3′ end pairs with itself over 6 bases."
+  ]);
+  // Ambiguous IUPAC letters and punctuation never count as definite Watson-Crick dimer pairs.
+  assert.deepEqual(pairDimerWarnings({ name: "N-F", bases: "AAAAAAANNNN" }, { name: "N-R", bases: "TTTTTTTNNNN" }), []);
+  assert.deepEqual(pairDimerWarnings({ name: "Gap-F", bases: "AAAAAAA----" }, { name: "Gap-R", bases: "TTTTTTT----" }), []);
+
+  // Forward self-dimer only.
+  assert.equal(hasDimerIssue({ crossDimer: 2, selfDimerForward: 6, selfDimerReverse: 2 }), true);
+  assert.equal(pairDimerLabel({ crossDimer: 2, selfDimerForward: 6, selfDimerReverse: 2 }), "Self 6 bp");
+  assert.deepEqual(pairDimerWarnings({ name: "Fwd-1", bases: "CCCCCCGAATTC" }, { name: "Rev-1", bases: "AAAAAAAAAAAA" }), [
+    "Fwd-1's 3′ end pairs with itself over 6 bases."
+  ]);
+
+  // Reverse self-dimer only.
+  assert.equal(hasDimerIssue({ crossDimer: 0, selfDimerForward: 1, selfDimerReverse: 4 }), true);
+  assert.equal(pairDimerLabel({ crossDimer: 0, selfDimerForward: 1, selfDimerReverse: 4 }), "Self 4 bp");
+  assert.deepEqual(pairDimerWarnings({ name: "Fwd-1", bases: "TTTTTTTTTTTT" }, { name: "Rev-1", bases: "TTTTTTTCGCG" }), [
+    "Rev-1's 3′ end pairs with itself over 4 bases."
+  ]);
+
+  // Both primers self-dimer (no cross-dimer): label uses the larger self-dimer, warnings list both.
+  assert.equal(pairDimerLabel({ crossDimer: 0, selfDimerForward: 4, selfDimerReverse: 6 }), "Self 6 bp");
+  assert.deepEqual(pairDimerWarnings({ name: "Fwd-1", bases: "AAAAAACGCG" }, { name: "Rev-1", bases: "TTTTTTGAATTC" }), [
+    "Fwd-1's 3′ end pairs with itself over 4 bases.",
+    "Rev-1's 3′ end pairs with itself over 6 bases."
+  ]);
+
+  // Both cross-dimer and self-dimer: combined label and all applicable warning sentences.
+  assert.equal(hasDimerIssue({ crossDimer: 5, selfDimerForward: 6, selfDimerReverse: 4 }), true);
+  assert.equal(pairDimerLabel({ crossDimer: 5, selfDimerForward: 6, selfDimerReverse: 4 }), "Cross 5 · self 6 bp");
+  assert.deepEqual(pairDimerWarnings({ name: "Fwd-1", bases: "AAAAAAGAATTC" }, { name: "Rev-1", bases: "TTTTTTGAATTC" }), [
+    "Both primers' 3′ ends pair with the other primer over 6 bases, so they may make primer dimer.",
+    "Fwd-1's 3′ end pairs with itself over 6 bases.",
+    "Rev-1's 3′ end pairs with itself over 6 bases."
+  ]);
+});
+
+test("dimer checks handle mixed case and U as T", () => {
+  const fwd = { name: "RNA-F", bases: "aaaagaaUuc" };
+  const rev = { name: "RNA-R", bases: "uuuuGaauuc" };
+  // "GAAUUC" -> "GAATTC" is a 6-base palindrome, so both self-dimer and cross-dimer are 6 bp.
+  assert.deepEqual(pairDimerWarnings(fwd, rev), [
+    "Both primers' 3′ ends pair with the other primer over 6 bases, so they may make primer dimer.",
+    "RNA-F's 3′ end pairs with itself over 6 bases.",
+    "RNA-R's 3′ end pairs with itself over 6 bases."
+  ]);
+  // Pure cross-dimer where U-as-T makes 4 bp ("ATTG" pairs with "CAAT" in reverse) with no self-dimers.
+  assert.deepEqual(pairDimerWarnings({ name: "U-F", bases: "cccccccAUUG" }, { name: "U-R", bases: "cccccccCAAu" }), [
+    "Both primers' 3′ ends pair with the other primer over 4 bases, so they may make primer dimer."
+  ]);
+});
+
+test("primerPairs records cross-dimer and forward/reverse self-dimer lengths on each pair", () => {
+  // Construct two clean primers from pUC19, then add 5′ tails complementary to their 3′ ends
+  // so dimer lengths are deterministic and independent of the template sequence.
+  const fClean = primer("Clean-F", 100, 119, 1);
+  const rClean = primer("Clean-R", 500, 519, -1);
+  const fEnd6 = fClean.bases.slice(-6);
+  const rEnd6 = rClean.bases.slice(-6);
+  const fDimer: SeqPrimer = { ...fClean, id: "Dimer-F", name: "Dimer-F", bases: reverseComplement(fEnd6).toLowerCase() + fClean.bases };
+  const rDimer: SeqPrimer = {
+    ...rClean,
+    id: "Dimer-R",
+    name: "Dimer-R",
+    bases: reverseComplement(fEnd6).replaceAll("T", "u") + reverseComplement(rEnd6) + rClean.bases
+  };
+  const [pair] = primerPairs([input(fDimer), input(rDimer)], seq, true);
+  assert.ok(pair.crossDimer >= 6, `expected crossDimer >= 6, got ${pair.crossDimer}`);
+  assert.ok(pair.selfDimerForward >= 6, `expected selfDimerForward >= 6, got ${pair.selfDimerForward}`);
+  assert.ok(pair.selfDimerReverse >= 6, `expected selfDimerReverse >= 6, got ${pair.selfDimerReverse}`);
+  assert.equal(hasDimerIssue(pair), true);
+  assert.equal(pairDimerLabel(pair), `Cross ${pair.crossDimer} · self ${Math.max(pair.selfDimerForward, pair.selfDimerReverse)} bp`);
 });

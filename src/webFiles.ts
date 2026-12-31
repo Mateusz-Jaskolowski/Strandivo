@@ -350,13 +350,16 @@ export async function requestAccess(paths: string[]): Promise<string[]> {
 // ---------- files without a handle ----------
 
 const uploads = new Map<string, { bytes: Uint8Array; modified: number }>();
-let uploadCount = 0;
+let uploadSeq = 0;
 
 function uploadKey(name: string, bytes: Uint8Array, modified = Date.now()): string {
-  const key = `upload:${++uploadCount}/${name}`;
+  const key = `upload:${++uploadSeq}/${name}`;
   uploads.set(key, { bytes, modified });
   return key;
 }
+
+/** Number of visit-only uploads held in memory (used by e2e to verify cancelled drops add none). */
+export const uploadedCount = () => uploads.size;
 
 /** A file held for the visit: its size and when it was last changed, as Home lists it. */
 export function uploadInfo(key: string): { size: number; modified: number } | null {
@@ -475,23 +478,47 @@ export async function saveKey(key: string, contents: string | Uint8Array): Promi
   return "download";
 }
 
+/** A file dropped onto the window before its browser handle or upload key is persisted. */
+export interface DroppedFile {
+  readonly name: string;
+  readBytes(): Promise<Uint8Array>;
+  commit(): Promise<string | null>;
+}
+
 /**
- * The files of a drop, as keys. Called during the drop event, as its items can only be
- * read then; folders are left out.
+ * Captures the items of a drop synchronously during the `drop` event without persisting
+ * handles in IndexedDB or storing upload bytes yet. Call `commit()` on each file only
+ * after the drop is accepted; folders are left out.
  */
-export function droppedKeys(data: DataTransfer): Promise<string[]> {
+export function captureDroppedFiles(data: DataTransfer): Promise<DroppedFile[]> {
   const items = Array.from(data.items).filter(i => i.kind === "file");
   const taken = items.map(item => ({ handle: (item as unknown as HandleItem).getAsFileSystemHandle?.(), file: item.getAsFile() }));
   return Promise.all(
-    taken.map(async ({ handle, file }) => {
+    taken.map(async ({ handle, file }): Promise<DroppedFile | null> => {
       const h = await handle?.catch(() => null);
-      if (h?.kind === "file") return keyFor(h as FileSystemFileHandle);
-      if (h?.kind === "directory" || !file) return null;
-      try {
-        return uploadKey(file.name, await bytesOf(file), file.lastModified);
-      } catch {
-        return null; // a folder, where the browser has no handles
+      if (h?.kind === "directory") return null;
+      if (h?.kind === "file") {
+        const fh = h as FileSystemFileHandle;
+        let cachedBytes: Promise<Uint8Array> | null = null;
+        let committedKey: Promise<string> | null = null;
+        return {
+          name: fh.name,
+          readBytes: () => (cachedBytes ??= fh.getFile().then(bytesOf)),
+          commit: () => (committedKey ??= keyFor(fh))
+        };
       }
+      if (!file) return null;
+      let cachedBytes: Promise<Uint8Array> | null = null;
+      let committedKey: Promise<string | null> | null = null;
+      return {
+        name: file.name,
+        readBytes: () => (cachedBytes ??= bytesOf(file)),
+        commit: () =>
+          (committedKey ??= (cachedBytes ??= bytesOf(file)).then(
+            bytes => uploadKey(file.name, bytes, file.lastModified),
+            () => null // a folder, where the browser has no handles
+          ))
+      };
     })
-  ).then(keys => keys.filter((k): k is string => !!k));
+  ).then(files => files.filter((f): f is DroppedFile => !!f));
 }

@@ -854,7 +854,21 @@ async function main(outDir) {
     );
 
     // --- dropping files ---
-    // A file of that name, from a URL or with the text passed in.
+    // One or more files in a single DataTransfer, from URLs or inline text.
+    const dropFiles = `
+      (async () => {
+        const dt = new DataTransfer();
+        for (const spec of arguments[0]) {
+          const data = spec.url ? await (await fetch(spec.url)).arrayBuffer() : spec.text;
+          dt.items.add(new File([data], spec.name));
+        }
+        const fire = type => document.body.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+        fire('dragenter');
+        window.__e2eOverlay = document.querySelector('.ps-drop-overlay').classList.contains('ps-visible');
+        window.__e2eOverlayText = document.querySelector('.ps-drop-overlay')?.textContent ?? '';
+        fire('dragover');
+        fire('drop');
+      })().then(() => done(window.__e2eOverlay), e => done(String(e)));`;
     const drop = (file, url) => `
       (async () => {
         const dt = new DataTransfer();
@@ -862,6 +876,7 @@ async function main(outDir) {
         const fire = type => document.body.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
         fire('dragenter');
         window.__e2eOverlay = document.querySelector('.ps-drop-overlay').classList.contains('ps-visible');
+        window.__e2eOverlayText = document.querySelector('.ps-drop-overlay')?.textContent ?? '';
         fire('dragover');
         fire('drop');
       })().then(() => done(window.__e2eOverlay), e => done(String(e)));`;
@@ -936,6 +951,233 @@ ORIGIN
     await s.click("//*[contains(@class,'ps-modal-buttons')]//button[normalize-space()='Choose files…']");
     if (await s.waitFor("document.querySelector('input.sv-file-input')", 5000)) await s.keys("input.sv-file-input", `${path.join(testdata, "e2e", "pUC19-annotated.gb")}\n${sage}`);
     check("They open matched by name, with the check's read", await s.waitFor(`window.__strandivo.tabs().includes('pUC19-annotated.gb') && window.__strandivo.store && ${readsReady(1)}`, 30000));
+
+    // --- dropped .txt files: choice dialog, cancellation without side effects, mixed drops and handle-backed drops ---
+    {
+      const returnTab = await s.exec("return window.__strandivo.activeTab()");
+      const closeNamed = async name => {
+        const idx = await s.exec("return window.__strandivo.tabs().indexOf(arguments[0])", name);
+        if (idx >= 0) {
+          await s.exec("window.__strandivo.showTab(arguments[0]); window.__strandivo.closeTab();", idx);
+          await s.waitFor(`!window.__strandivo.tabs().includes(${JSON.stringify(name)})`, 5000);
+        }
+      };
+      const idbHandleCount = () =>
+        s.execAsync(`
+          new Promise((resolve, reject) => {
+            const open = indexedDB.open('strandivo-files', 1);
+            open.onupgradeneeded = () => open.result.createObjectStore('handles', { keyPath: 'id' });
+            open.onerror = () => reject(open.error);
+            open.onsuccess = () => {
+              const req = open.result.transaction('handles', 'readonly').objectStore('handles').count();
+              req.onsuccess = () => resolve(req.result);
+              req.onerror = () => reject(req.error);
+            };
+          }).then(done, e => done('ERR:' + String(e)));
+        `);
+      // Dispatches a browser drop whose items expose real OPFS FileSystemFileHandles.
+      const dropOpfsHandles = `
+        (async () => {
+          const root = await navigator.storage.getDirectory();
+          const handles = [];
+          for (const spec of arguments[0]) {
+            let dir = root;
+            for (const part of spec.path.slice(0, -1)) dir = await dir.getDirectoryHandle(part, { create: true });
+            const fh = await dir.getFileHandle(spec.path.at(-1), { create: true });
+            if (spec.url || spec.text !== undefined) {
+              const out = await fh.createWritable();
+              await out.write(spec.url ? await (await fetch(spec.url)).arrayBuffer() : spec.text);
+              await out.close();
+            }
+            handles.push(fh);
+          }
+          const dt = {
+            types: ['Files'],
+            dropEffect: 'none',
+            items: handles.map(h => ({ kind: 'file', getAsFileSystemHandle: async () => h, getAsFile: () => null }))
+          };
+          for (const type of ['dragenter', 'dragover', 'drop']) {
+            const ev = new Event(type, { bubbles: true, cancelable: true });
+            Object.defineProperty(ev, 'dataTransfer', { value: dt });
+            window.dispatchEvent(ev);
+          }
+        })().then(() => done(true), e => done(String(e)));`;
+
+      // Home .txt drop opens directly as a sequence without asking.
+      await s.exec("window.__strandivo.showHome()");
+      await s.execAsync(dropFiles, [{ name: "home-insert.txt", url: "/testdata/e2e/bla-check.fasta" }]);
+      check(
+        "Dropping a .txt file on Home opens it as a sequence without asking",
+        (await s.waitFor("window.__strandivo.tabs().includes('home-insert.txt') && window.__strandivo.store?.data.sequence.length > 0", 15000)) &&
+          !(await s.exec("return !!document.querySelector('.sv-dialog')"))
+      );
+      await closeNamed("home-insert.txt");
+
+      // Open a fresh target plasmid tab with 0 reads.
+      await s.exec("window.__strandivo.showHome()");
+      await s.execAsync(dropFiles, [{ name: "txt-target.gb", url: "/testdata/e2e/pUC19-annotated.gb" }]);
+      const targetReady = await s.waitFor("window.__strandivo.tabs()[window.__strandivo.activeTab()] === 'txt-target.gb' && window.__strandivo.store", 15000);
+      if (targetReady) {
+        // Single .txt -> Cancel leaves uploads, tabs, view, reads and storage unchanged.
+        const beforeSingle = await s.exec("return { uploads: window.__strandivo.uploadCount(), tabs: window.__strandivo.tabs(), recent: localStorage.getItem('strandivo.recentFiles'), checks: localStorage.getItem('strandivo.readChecks') }");
+        await s.execAsync(dropFiles, [{ name: "web-insert.txt", url: "/testdata/e2e/bla-check.fasta" }]);
+        const overlayCopy = await s.exec("return window.__e2eOverlayText");
+        check("The drop overlay says reads rather than only .ab1 files", /Drop reads to check them against this sequence/.test(overlayCopy), overlayCopy);
+        const asked = await s.waitFor("/web-insert\\.txt/.test(document.querySelector('.sv-dialog-title')?.textContent || '')", 5000);
+        check("Dropping a .txt file onto a web document opens the choice dialog", asked);
+        if (asked) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Cancel']");
+          await s.waitFor("!document.querySelector('.sv-dialog')", 5000);
+          await sleep(100);
+          const afterCancel = await s.exec("return { uploads: window.__strandivo.uploadCount(), tabs: window.__strandivo.tabs(), view: document.querySelector('.sv-tab-active')?.dataset.tab, badge: document.querySelector('button[data-tab=reads] .sv-badge')?.hidden, recent: localStorage.getItem('strandivo.recentFiles'), checks: localStorage.getItem('strandivo.readChecks') }");
+          check(
+            "Cancelling a dropped .txt on web leaves uploads, tabs, view, reads and storage untouched",
+            afterCancel.uploads === beforeSingle.uploads &&
+              JSON.stringify(afterCancel.tabs) === JSON.stringify(beforeSingle.tabs) &&
+              afterCancel.view === "map" &&
+              afterCancel.badge === true &&
+              afterCancel.recent === beforeSingle.recent &&
+              afterCancel.checks === beforeSingle.checks,
+            JSON.stringify({ beforeSingle, afterCancel })
+          );
+        }
+
+        // Single .txt -> Open as sequence.
+        await s.execAsync(dropFiles, [{ name: "web-insert.txt", url: "/testdata/e2e/bla-check.fasta" }]);
+        if (await s.waitFor("!!document.querySelector('.sv-dialog')", 5000)) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Open as sequence']");
+          check(
+            "Choosing Open as sequence on web opens the dropped .txt in a new tab",
+            await s.waitFor("window.__strandivo.tabs().includes('web-insert.txt') && window.__strandivo.store?.data.sequence.length > 0", 15000)
+          );
+          await closeNamed("web-insert.txt");
+          await s.exec("window.__strandivo.showTab(window.__strandivo.tabs().indexOf('txt-target.gb'))");
+        }
+
+        // Single .txt -> Add as reads.
+        await s.execAsync(dropFiles, [{ name: "web-insert.txt", url: "/testdata/e2e/bla-check.fasta" }]);
+        if (await s.waitFor("!!document.querySelector('.sv-dialog')", 5000)) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Add as reads']");
+          check(
+            "Choosing Add as reads on web aligns the dropped .txt without opening a tab",
+            (await s.waitFor(readsReady(1), 25000)) && !(await s.exec("return window.__strandivo.tabs().includes('web-insert.txt')"))
+          );
+        }
+
+        // Regression: .seq and .fastq still go straight to Reads with no dialog.
+        await s.exec("window.__strandivo.setView('map')");
+        await s.execAsync(dropFiles, [
+          { name: "web-read.seq", url: "/testdata/e2e/c7_bla-R.fasta" },
+          { name: "web-whole.fastq", url: "/testdata/e2e/pUC19-whole.fastq" }
+        ]);
+        check(
+          "Dropped .seq and .fastq files on web still go straight to Reads without prompting",
+          (await s.waitFor(readsReady(3), 30000)) && !(await s.exec("return !!document.querySelector('.sv-dialog')"))
+        );
+
+        // Mixed drop (.gb + .TXT + .ab1) in one DataTransfer -> Cancel leaves uploads and state unchanged.
+        await s.exec("window.__strandivo.setView('map')");
+        const beforeMix = await s.exec("return { uploads: window.__strandivo.uploadCount(), tabs: window.__strandivo.tabs() }");
+        const mixedBatch = [
+          { name: "web-mix-extra.gb", url: "/testdata/sanger/pUC19.gb" },
+          { name: "web-mix-insert.TXT", url: "/testdata/e2e/c7_bla-F.fasta" },
+          { name: "sage-sample.ab1", url: "/testdata/sanger/sage-sample.ab1" }
+        ];
+        await s.execAsync(dropFiles, mixedBatch);
+        if (await s.waitFor("/web-mix-insert\\.TXT/.test(document.querySelector('.sv-dialog-title')?.textContent || '')", 5000)) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Cancel']");
+          await s.waitFor("!document.querySelector('.sv-dialog')", 5000);
+          await sleep(100);
+          const afterMixCancel = await s.exec("return { uploads: window.__strandivo.uploadCount(), tabs: window.__strandivo.tabs(), view: document.querySelector('.sv-tab-active')?.dataset.tab, reads: document.querySelector('button[data-tab=reads] .sv-badge')?.textContent }");
+          check(
+            "Cancelling a mixed web drop aborts every file without registering uploads",
+            afterMixCancel.uploads === beforeMix.uploads &&
+              JSON.stringify(afterMixCancel.tabs) === JSON.stringify(beforeMix.tabs) &&
+              afterMixCancel.view === "map" &&
+              afterMixCancel.reads === "3",
+            JSON.stringify({ beforeMix, afterMixCancel })
+          );
+        } else check("Cancelling a mixed web drop aborts every file without registering uploads", false);
+
+        // Mixed drop -> Open as sequence.
+        await s.execAsync(dropFiles, mixedBatch);
+        if (await s.waitFor("!!document.querySelector('.sv-dialog')", 5000)) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Open as sequence']");
+          const openedBoth = await s.waitFor("window.__strandivo.tabs().includes('web-mix-extra.gb') && window.__strandivo.tabs().includes('web-mix-insert.TXT')", 20000);
+          await closeNamed("web-mix-insert.TXT");
+          await closeNamed("web-mix-extra.gb");
+          await s.exec("window.__strandivo.showTab(window.__strandivo.tabs().indexOf('txt-target.gb'))");
+          check(
+            "Mixed web drop with Open as sequence opens both sequence tabs and adds the .ab1 read",
+            openedBoth && (await s.waitFor(readsReady(4), 25000))
+          );
+        }
+
+        // Mixed drop -> Add as reads.
+        await s.execAsync(dropFiles, mixedBatch);
+        if (await s.waitFor("!!document.querySelector('.sv-dialog')", 5000)) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Add as reads']");
+          const openedExtraOnly = (await s.waitFor("window.__strandivo.tabs().includes('web-mix-extra.gb')", 20000)) &&
+            !(await s.exec("return window.__strandivo.tabs().includes('web-mix-insert.TXT')"));
+          await closeNamed("web-mix-extra.gb");
+          await s.exec("window.__strandivo.showTab(window.__strandivo.tabs().indexOf('txt-target.gb'))");
+          check(
+            "Mixed web drop with Add as reads adds the .txt and .ab1 reads and opens the .gb tab",
+            openedExtraOnly && (await s.waitFor(readsReady(6), 25000))
+          );
+        }
+
+        // Handle-backed .txt drop -> Cancel registers no IndexedDB handle; Accept persists it.
+        const idbBefore = await idbHandleCount();
+        const uploadsBeforeHandle = await s.exec("return window.__strandivo.uploadCount()");
+        await s.execAsync(dropOpfsHandles, [{ path: ["handle-drop.txt"], url: "/testdata/e2e/bla-check.fasta" }]);
+        if (await s.waitFor("/handle-drop\\.txt/.test(document.querySelector('.sv-dialog-title')?.textContent || '')", 5000)) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Cancel']");
+          await s.waitFor("!document.querySelector('.sv-dialog')", 5000);
+          await sleep(100);
+          const idbAfterCancel = await idbHandleCount();
+          const uploadsAfterCancel = await s.exec("return window.__strandivo.uploadCount()");
+          check(
+            "Cancelling a handle-backed .txt drop writes no handle to IndexedDB and allocates no upload",
+            idbAfterCancel === idbBefore && uploadsAfterCancel === uploadsBeforeHandle,
+            JSON.stringify({ idbBefore, idbAfterCancel, uploadsBeforeHandle, uploadsAfterCancel })
+          );
+        } else check("Cancelling a handle-backed .txt drop writes no handle to IndexedDB and allocates no upload", false);
+
+        await s.execAsync(dropOpfsHandles, [{ path: ["handle-drop.txt"], url: "/testdata/e2e/bla-check.fasta" }]);
+        if (await s.waitFor("!!document.querySelector('.sv-dialog')", 5000)) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Open as sequence']");
+          const openedHandle = await s.waitFor("window.__strandivo.tabs().includes('handle-drop.txt') && window.__strandivo.store?.data.sequence.length > 0", 15000);
+          await sleep(150);
+          const idbAfterAccept = await idbHandleCount();
+          check(
+            "Accepting a handle-backed .txt drop persists its handle in IndexedDB and opens it",
+            openedHandle && idbAfterAccept === idbBefore + 1,
+            JSON.stringify({ openedHandle, idbBefore, idbAfterAccept })
+          );
+          await closeNamed("handle-drop.txt");
+          await s.exec("window.__strandivo.showTab(window.__strandivo.tabs().indexOf('txt-target.gb'))");
+        }
+
+        // Handle-backed .txt inside Home's Lab folder preserves its folder-key identity on accept.
+        await s.execAsync(dropOpfsHandles, [{ path: ["Lab", "lab-insert.txt"], url: "/testdata/e2e/bla-check.fasta" }]);
+        if (await s.waitFor("/lab-insert\\.txt/.test(document.querySelector('.sv-dialog-title')?.textContent || '')", 5000)) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Open as sequence']");
+          const openedInLab = await s.waitFor("window.__strandivo.tabs().includes('lab-insert.txt') && window.__strandivo.store?.data.sequence.length > 0", 15000);
+          const tabTitle = await s.exec("return document.querySelector('.sv-doctab.sv-on')?.title ?? ''");
+          check(
+            "Accepting a handle-backed .txt from a Home folder keeps its folder path identity",
+            openedInLab && tabTitle === "Lab/lab-insert.txt",
+            JSON.stringify({ openedInLab, tabTitle })
+          );
+          await closeNamed("lab-insert.txt");
+        }
+
+        await closeNamed("txt-target.gb");
+      } else check("Target sequence opens for dropped .txt web checks", false);
+
+      await s.exec("window.__strandivo.showTab(arguments[0])", returnTab);
+    }
 
     const pcrPlanSourceTab = await s.exec("return window.__strandivo.activeTab()");
     // --- a circle's annotations across the origin: saved as joins, kept whole by Linear ---

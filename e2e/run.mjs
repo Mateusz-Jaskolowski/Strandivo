@@ -3779,6 +3779,155 @@ async function main() {
       }
     }
 
+    // --- dropped .txt files: choice dialog, cancellation, mixed drops and regressions ---
+    {
+      const dropDir = mkdtempSync(path.join(tmpdir(), "strandivo-drop-txt-"));
+      const parentGb = path.join(dropDir, "drop-parent.gb");
+      const extraGb = path.join(dropDir, "drop-extra.gb");
+      const insertTxt = path.join(dropDir, "insert.txt");
+      const secondTxt = path.join(dropDir, "second.TXT");
+      const plainSeq = path.join(dropDir, "plain.seq");
+      const wholeFastq = path.join(dropDir, "whole.fastq");
+      const traceAb1 = path.join(dropDir, "trace.ab1");
+      copyFileSync(data("e2e", "pUC19-annotated.gb"), parentGb);
+      copyFileSync(data("sanger", "pUC19.gb"), extraGb);
+      copyFileSync(data("e2e", "bla-check.fasta"), insertTxt);
+      copyFileSync(data("e2e", "c7_bla-F.fasta"), secondTxt);
+      copyFileSync(data("e2e", "c7_bla-R.fasta"), plainSeq);
+      copyFileSync(data("e2e", "pUC19-whole.fastq"), wholeFastq);
+      copyFileSync(data("sanger", "sage-sample.ab1"), traceAb1);
+
+      const startDrop = paths => s.exec(
+        "window.__e2eDropDone = false; window.__e2eDropErr = null; window.__strandivo.dropPaths(arguments[0]).then(() => { window.__e2eDropDone = true; }, e => { window.__e2eDropErr = String(e); window.__e2eDropDone = true; });",
+        paths
+      );
+      const dropDone = () => s.waitFor("window.__e2eDropDone === true", 30000);
+      const closeNamed = async name => {
+        const idx = await s.exec("return window.__strandivo.tabs().indexOf(arguments[0])", name);
+        if (idx >= 0) {
+          await s.exec("window.__strandivo.showTab(arguments[0]); window.__strandivo.closeTab();", idx);
+          await s.waitFor("!window.__strandivo.tabs().includes(arguments[0])", 5000, name);
+        }
+      };
+
+      // Dropping a .txt on Home opens it as a sequence with no dialog.
+      await s.exec("window.__strandivo.showHome()");
+      await startDrop([insertTxt]);
+      check(
+        "Dropping a .txt file on Home opens it as a sequence without asking",
+        (await dropDone()) &&
+          (await s.waitFor("window.__strandivo.tabs().includes('insert.txt') && window.__strandivo.store?.data.sequence.length > 0", 15000)) &&
+          !(await s.exec("return !!document.querySelector('.sv-dialog') || !!window.__e2eDropErr"))
+      );
+      await closeNamed("insert.txt");
+
+      // Open a fresh parent plasmid with no reads.
+      await s.exec("window.__strandivo.open([arguments[0]])", parentGb);
+      const parentOpened = await s.waitFor("window.__strandivo.tabs()[window.__strandivo.activeTab()] === 'drop-parent.gb' && window.__strandivo.store", 20000);
+      if (parentOpened) {
+        const readsCount = n => `document.querySelectorAll('.sv-read-card').length === ${n} && !document.querySelector('.sv-reads.sv-busy')`;
+        const tabsBefore = await s.exec("return window.__strandivo.tabs()");
+
+        // Single .txt -> Cancel leaves tabs, view and reads unchanged.
+        await startDrop([insertTxt]);
+        const askedSingle = await s.waitFor("/insert\\.txt/.test(document.querySelector('.sv-dialog-title')?.textContent || '')", 5000);
+        check("Dropping a .txt file onto an open sequence asks how to open it", askedSingle);
+        if (askedSingle) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Cancel']", "xpath");
+          await s.waitFor("!document.querySelector('.sv-dialog')", 5000);
+          await dropDone();
+          const afterCancel = await s.exec("return { tabs: window.__strandivo.tabs(), view: document.querySelector('.sv-tab-active')?.dataset.tab, badge: document.querySelector('button[data-tab=reads] .sv-badge')?.hidden, err: window.__e2eDropErr }");
+          check(
+            "Cancelling a dropped .txt leaves tabs, view and reads unchanged",
+            JSON.stringify(afterCancel.tabs) === JSON.stringify(tabsBefore) && afterCancel.view === "map" && afterCancel.badge === true && !afterCancel.err,
+            JSON.stringify(afterCancel)
+          );
+        }
+
+        // Single .txt -> Open as sequence.
+        await startDrop([insertTxt]);
+        if (await s.waitFor("!!document.querySelector('.sv-dialog')", 5000)) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Open as sequence']", "xpath");
+          await dropDone();
+          check(
+            "Choosing Open as sequence opens the dropped .txt in a new tab",
+            await s.waitFor("window.__strandivo.tabs().includes('insert.txt') && window.__strandivo.store?.data.sequence.length > 0", 15000)
+          );
+          await closeNamed("insert.txt");
+          await s.exec("window.__strandivo.showTab(window.__strandivo.tabs().indexOf('drop-parent.gb'))");
+        }
+
+        // Single .txt -> Add as reads.
+        await startDrop([insertTxt]);
+        if (await s.waitFor("!!document.querySelector('.sv-dialog')", 5000)) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Add as reads']", "xpath");
+          await dropDone();
+          check(
+            "Choosing Add as reads aligns the dropped .txt without opening a tab",
+            (await s.waitFor(readsCount(1), 20000)) && !(await s.exec("return window.__strandivo.tabs().includes('insert.txt')"))
+          );
+        }
+
+        // Regression: .seq and .fastq still go straight to Reads with no dialog.
+        await s.exec("window.__strandivo.setView('map')");
+        await startDrop([plainSeq, wholeFastq]);
+        await dropDone();
+        check(
+          "Dropped .seq and .fastq files still go straight to Reads without prompting",
+          (await s.waitFor(readsCount(3), 25000)) && !(await s.exec("return !!document.querySelector('.sv-dialog') || !!window.__e2eDropErr"))
+        );
+
+        // Mixed drop (.gb + .TXT + .ab1) -> Cancel aborts the whole drop.
+        await s.exec("window.__strandivo.setView('map')");
+        const tabsBeforeMix = await s.exec("return window.__strandivo.tabs()");
+        await startDrop([extraGb, secondTxt, traceAb1]);
+        const askedMix = await s.waitFor("/second\\.TXT/.test(document.querySelector('.sv-dialog-title')?.textContent || '')", 5000);
+        if (askedMix) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Cancel']", "xpath");
+          await s.waitFor("!document.querySelector('.sv-dialog')", 5000);
+          await dropDone();
+          const mixCancel = await s.exec("return { tabs: window.__strandivo.tabs(), view: document.querySelector('.sv-tab-active')?.dataset.tab, reads: document.querySelector('button[data-tab=reads] .sv-badge')?.textContent }");
+          check(
+            "Cancelling a mixed drop aborts the entire drop without opening tabs or adding reads",
+            JSON.stringify(mixCancel.tabs) === JSON.stringify(tabsBeforeMix) && mixCancel.view === "map" && mixCancel.reads === "3",
+            JSON.stringify(mixCancel)
+          );
+        } else check("Cancelling a mixed drop aborts the entire drop without opening tabs or adding reads", false);
+
+        // Mixed drop (.gb + .TXT + .ab1) -> Open as sequence adds .ab1 and opens both sequence files.
+        await startDrop([extraGb, secondTxt, traceAb1]);
+        if (await s.waitFor("!!document.querySelector('.sv-dialog')", 5000)) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Open as sequence']", "xpath");
+          await dropDone();
+          const openedBoth = await s.waitFor("window.__strandivo.tabs().includes('drop-extra.gb') && window.__strandivo.tabs().includes('second.TXT')", 15000);
+          await closeNamed("second.TXT");
+          await closeNamed("drop-extra.gb");
+          await s.exec("window.__strandivo.showTab(window.__strandivo.tabs().indexOf('drop-parent.gb'))");
+          check(
+            "Mixed drop with Open as sequence opens the .gb and .txt tabs and adds the .ab1 read",
+            openedBoth && (await s.waitFor(readsCount(4), 20000))
+          );
+        }
+
+        // Mixed drop (.gb + .TXT + .ab1) -> Add as reads adds both .TXT and .ab1 and opens .gb.
+        await startDrop([extraGb, secondTxt, traceAb1]);
+        if (await s.waitFor("!!document.querySelector('.sv-dialog')", 5000)) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Add as reads']", "xpath");
+          await dropDone();
+          const openedExtraOnly = (await s.waitFor("window.__strandivo.tabs().includes('drop-extra.gb')", 15000)) &&
+            !(await s.exec("return window.__strandivo.tabs().includes('second.TXT')"));
+          await closeNamed("drop-extra.gb");
+          await s.exec("window.__strandivo.showTab(window.__strandivo.tabs().indexOf('drop-parent.gb'))");
+          check(
+            "Mixed drop with Add as reads adds the .txt and .ab1 reads and opens the .gb tab",
+            openedExtraOnly && (await s.waitFor(readsCount(6), 20000))
+          );
+        }
+
+        await closeNamed("drop-parent.gb");
+      } else check("Parent sequence opens for dropped .txt checks", false);
+    }
+
     // --- updates: a made-up version through the hook, so CI never asks the update server ---
     await s.exec(`window.__e2eUpdate = { restarts: 0, notesFor: [] };
       window.__strandivoUpdate = {

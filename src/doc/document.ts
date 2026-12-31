@@ -25,11 +25,13 @@ import {
   readFile,
   requestFileAccess,
   saveText,
+  type DroppedFile,
   type PickedFile
 } from "../platform.ts";
 import { addRecentFile } from "../recent.ts";
 import { track, trackOnce } from "../usage.ts";
-import { basename, dirname, extension, formatForPath, isTraceFile, joinPath, stripExtension, suggestedSaveName, TEXT_READ_EXTENSIONS, type SaveFormat } from "../lib/files.ts";
+import { basename, dirname, extension, formatForPath, joinPath, stripExtension, suggestedSaveName, type SaveFormat } from "../lib/files.ts";
+import { canOpenTxtBothWays, classifyDropFile, planDocumentDrop, type DropEntry, type TxtDropChoice } from "../lib/dropFiles.ts";
 import { CHECK_EXTENSION, checkFileText, checkPaths, matchByName, type ReadCheck } from "../lib/readCheck.ts";
 import { rememberedReads, rememberReads } from "../readChecks.ts";
 import { rememberedRotation, rememberRotation } from "../mapRotations.ts";
@@ -142,6 +144,8 @@ export interface DocHost {
   sequences(): OpenSequence[];
   /** The tab's title, file or edited mark changed. */
   changed(): void;
+  /** Runs `.svcheck` files targeting this document before dropped reads are added; returns handled paths. */
+  openCurrentChecks?(paths: string[]): Promise<string[]>;
 }
 
 /** One open document, as the main window sees it. */
@@ -159,7 +163,7 @@ export interface DocTab {
   menu(id: string): void;
   keydown(e: KeyboardEvent): void;
   /** Files dropped on the window: reads are added here, other files open in tabs. */
-  drop(paths: string[]): Promise<void>;
+  drop(files: DroppedFile[]): Promise<void>;
   /** Offers to save unsaved changes; false keeps the tab open. */
   confirmClose(): Promise<boolean>;
   /** The sequence and selection (absent for a file that couldn't be read). */
@@ -579,11 +583,12 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
     inspectorSplit.hidden = inspector.el.hidden;
     readsView.setPanels(readsListOpen, readsInspectorOpen);
     panelButtons();
-    mapView.setVisible(!panes.map.hidden);
-    seqView.setVisible(!panes.sequence.hidden);
-    primersView.setVisible(!panes.primers.hidden);
-    readsView.setVisible(tab === "reads");
-    if (tab === "info") infoPanel.render();
+    const visible = app.isConnected;
+    mapView.setVisible(visible && !panes.map.hidden);
+    seqView.setVisible(visible && !panes.sequence.hidden);
+    primersView.setVisible(visible && !panes.primers.hidden);
+    readsView.setVisible(visible && tab === "reads");
+    if (visible && tab === "info") infoPanel.render();
   }
 
   // A button for something this view doesn't have is turned off, not shown as on.
@@ -1202,23 +1207,124 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
     state: () => ({ sequenceData: { ...store.data, primers: store.data.primers } })
   };
 
-  async function drop(paths: string[]) {
-    const readPaths = paths.filter(p => isTraceFile(p) || TEXT_READ_EXTENSIONS.includes(extension(p)));
-    const others = paths.filter(p => !readPaths.includes(p));
-    if (others.length) host.open(others);
-    if (readPaths.length) {
-      const files: PickedFile[] = [];
-      for (const p of readPaths) {
+  function askTxtDropChoice(txtNames: string[], otherCount: number): Promise<TxtDropChoice> {
+    return new Promise(resolve => {
+      let chosen: TxtDropChoice | null = null;
+      let settled = false;
+      const finish = (choice: TxtDropChoice) => {
+        if (settled) return;
+        settled = true;
+        resolve(choice);
+      };
+      const single = txtNames.length === 1;
+      const docName = store.data.name || title || "this sequence";
+      const dlg = ctx.openDialog({
+        title: single ? `Open “${txtNames[0]}”` : `Open ${fmt(txtNames.length)} .txt files`,
+        note: single ? "This file can open as a sequence or align as a read." : "These files can open as sequences or align as reads.",
+        width: 460,
+        dismissOnBackdrop: true,
+        onClose: () => finish(chosen ?? "cancel")
+      });
+      const pick = (choice: TxtDropChoice) => {
+        chosen = choice;
+        dlg.close();
+      };
+      if (!single) {
+        const shown = txtNames.length <= 4 ? txtNames.join(", ") : `${txtNames.slice(0, 4).join(", ")} and ${fmt(txtNames.length - 4)} more`;
+        dlg.body.append(h("p", { class: "sv-small sv-mono" }, shown));
+      }
+      dlg.body.append(
+        h(
+          "p",
+          { class: "sv-small" },
+          single ? `Open it in a new tab, or add it as a read on ${docName}.` : `Open them in new tabs, or add them as reads on ${docName}.`
+        )
+      );
+      if (otherCount > 0) {
+        dlg.body.append(
+          h(
+            "p",
+            { class: "sv-small sv-dim" },
+            `Dropped with ${otherCount === 1 ? "1 other file" : `${fmt(otherCount)} other files`}. Cancel stops the whole drop.`
+          )
+        );
+      }
+      dlg.footer.append(
+        h("button", { type: "button", class: "sv-btn", onclick: () => pick("cancel") }, "Cancel"),
+        h("button", { type: "button", class: "sv-btn", onclick: () => pick("add-reads") }, "Add as reads"),
+        h("button", { type: "button", class: "sv-btn sv-btn-primary", onclick: () => pick("open-sequence") }, "Open as sequence")
+      );
+    });
+  }
+
+  async function drop(files: DroppedFile[]) {
+    if (!files.length || reads.disposed || !app.isConnected) return;
+    const entries: DropEntry<DroppedFile>[] = [];
+    for (const file of files) {
+      let ambiguousTxt = false;
+      if (classifyDropFile(file.name) === "txt") {
         try {
-          files.push({ name: basename(p), path: p, bytes: await readFile(p) });
+          ambiguousTxt = canOpenTxtBothWays(await file.readBytes());
+        } catch {
+          ambiguousTxt = false;
+        }
+        if (reads.disposed || !app.isConnected) return;
+      }
+      entries.push({ item: file, name: file.name, ambiguousTxt });
+    }
+
+    const ambiguous = entries.filter(e => e.ambiguousTxt);
+    let choice: TxtDropChoice = "add-reads";
+    if (ambiguous.length) {
+      choice = await askTxtDropChoice(
+        ambiguous.map(e => e.name),
+        entries.length - ambiguous.length
+      );
+      if (choice === "cancel" || reads.disposed || !app.isConnected) return;
+    }
+
+    const plan = planDocumentDrop(entries, choice);
+    if (plan.cancelled) return;
+
+    const committed = new Map<DroppedFile, string>();
+    for (const entry of entries) {
+      const resolved = await entry.item.commit();
+      if (reads.disposed) return;
+      if (resolved) committed.set(entry.item, resolved);
+    }
+
+    const handledChecks = new Set<string>();
+    const checkPathsToInspect = plan.currentChecksFirst
+      .map(f => committed.get(f))
+      .filter((p): p is string => !!p);
+    if (checkPathsToInspect.length && host.openCurrentChecks) {
+      for (const handled of await host.openCurrentChecks(checkPathsToInspect)) {
+        handledChecks.add(handled);
+      }
+      if (reads.disposed) return;
+    }
+
+    if (plan.reads.length) {
+      const readFiles: PickedFile[] = [];
+      for (const file of plan.reads) {
+        const resolved = committed.get(file);
+        if (!resolved) continue;
+        try {
+          readFiles.push({ name: file.name, path: resolved, bytes: await file.readBytes() });
         } catch (e) {
           if (reads.disposed) return;
           toast(String(e), "error");
         }
         if (reads.disposed) return;
       }
-      if (files.length) await addReads(files);
+      if (readFiles.length) await addReads(readFiles);
+      if (reads.disposed) return;
     }
+
+    const others = plan.open
+      .map(f => committed.get(f))
+      .filter((p): p is string => !!p && !handledChecks.has(p));
+    if (others.length) host.open(others);
   }
 
   async function confirmClose(): Promise<boolean> {

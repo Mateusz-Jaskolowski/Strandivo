@@ -1,10 +1,10 @@
 // Copyright (C) 2026 Mateusz Jaskolowski and Strandivo contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Unified Primer Dialog: creates a new primer (from a selection or typed/pasted sequence)
-// or edits an existing one, with live double-stranded context preview, draggable ends,
-// restriction-site/codon/tag insertion, binding site switcher (primary + partial 3′
-// off-target sites), and live quality checks.
+// Unified Primer Dialog: creates a new primer (from a selection or typed/pasted sequence),
+// edits an existing one, or duplicates one into a new independent primer, with live
+// double-stranded context preview, draggable ends, restriction-site/codon/tag insertion,
+// binding site switcher (primary + partial 3′ off-target sites), and live quality checks.
 
 import { h, toast } from "../ui/dom.ts";
 import { fmt, fmtRange } from "../ui/format.ts";
@@ -17,6 +17,7 @@ import { PRIMER_COLOURS } from "../lib/contextMenu.ts";
 import { noteText, withNote } from "../lib/featureNotes.ts";
 import { libraryMatch } from "../lib/library.ts";
 import { alignPrimer, primerPiece } from "../lib/primerAlign.ts";
+import { buildDuplicatePrimer, duplicatePrimerDraft } from "../lib/primerDuplicate.ts";
 import { resizePrimer } from "../lib/primerEdit.ts";
 import { CODON_GROUPS, DEFAULT_CLAMP, enzymeSnippet, INSERT_ENZYMES, insertIntoPrimer, SHORT_TAGS } from "../lib/primerInsert.ts";
 import { changesText, findBindingSites, placeEdited, primerReport, tmLabel, type BindingSite, type PartialBindingSite, type PrimerCheck, type PrimerSite } from "../lib/primers.ts";
@@ -26,7 +27,8 @@ import { uniqueName, where } from "./primerDialogs.ts";
 
 export type PrimerDialogMode =
   | { mode: "create"; strand?: 1 | -1; range?: Range | null }
-  | { mode: "edit"; primerId: string };
+  | { mode: "edit"; primerId: string }
+  | { mode: "duplicate"; primerId: string };
 
 interface DraftSnapshot {
   bases: string;
@@ -44,11 +46,13 @@ const MAX_SELECTION_PREFILL = 120;
 const MIN_RELIABLE_LEN = 15;
 const GUTTER = 54;
 
-/** Opens the unified Primer Dialog in create or edit mode. */
+/** Opens the unified Primer Dialog in create, edit, or duplicate mode. */
 export function openPrimerDialog(ctx: DocContext, opts: PrimerDialogMode) {
   const d0 = ctx.store.data;
-  const editing = opts.mode === "edit" ? d0.primers.find(p => p.id === opts.primerId) ?? null : null;
-  if (opts.mode === "edit" && !editing) return;
+  const source = opts.mode === "create" ? null : d0.primers.find(p => p.id === opts.primerId) ?? null;
+  if (opts.mode !== "create" && !source) return;
+  const editing = opts.mode === "edit" ? source : null;
+  const duplicating = opts.mode === "duplicate" ? source : null;
 
   // Initial state: separate `savedSite` (what will be saved) from `previewKey` (what the
   // sequence strip is currently inspecting).
@@ -58,6 +62,7 @@ export function openPrimerDialog(ctx: DocContext, opts: PrimerDialogMode) {
   let bases = "";
   let savedSite: PrimerSite | null = null;
   let selectionBacked = false;
+  let hasInitialSite = false;
 
   if (opts.mode === "edit") {
     const p = editing!;
@@ -66,6 +71,15 @@ export function openPrimerDialog(ctx: DocContext, opts: PrimerDialogMode) {
     color = p.color;
     bases = p.bases.toUpperCase();
     savedSite = { start: p.start, end: p.end, strand: p.strand };
+    hasInitialSite = true;
+  } else if (opts.mode === "duplicate") {
+    const draft = duplicatePrimerDraft(duplicating!, d0.primers.map(p => p.name));
+    name = draft.name;
+    note = draft.note;
+    color = draft.color;
+    bases = draft.bases;
+    savedSite = { ...draft.savedSite };
+    hasInitialSite = true;
   } else {
     const strand: 1 | -1 = opts.strand ?? 1;
     name = uniqueName(`Primer ${d0.primers.length + 1}`, d0.primers.map(p => p.name));
@@ -76,6 +90,7 @@ export function openPrimerDialog(ctx: DocContext, opts: PrimerDialogMode) {
       bases = strand === 1 ? top : reverseComplement(top);
       savedSite = { start: r.start, end: r.end, strand };
       selectionBacked = true;
+      hasInitialSite = true;
     }
   }
 
@@ -134,8 +149,12 @@ export function openPrimerDialog(ctx: DocContext, opts: PrimerDialogMode) {
 
   const initialColor = color;
   const dlg = ctx.openDialog({
-    title: editing ? "Edit Primer" : "Add Primer",
-    note: editing ? `Editing ${editing.name} on ${d0.name || "this sequence"}.` : `Design or inspect a primer on ${d0.name || "this sequence"}.`,
+    title: editing ? "Edit Primer" : duplicating ? "Duplicate Primer" : "Add Primer",
+    note: editing
+      ? `Editing ${editing.name} on ${d0.name || "this sequence"}.`
+      : duplicating
+        ? `Duplicating ${duplicating.name} on ${d0.name || "this sequence"}.`
+        : `Design or inspect a primer on ${d0.name || "this sequence"}.`,
     width: 780,
     // A swatch, a strand change or a dragged end can change the draft without an input event.
     dismissOnBackdrop: () => !colorPopOpen && color === initialColor && histIdx === 0,
@@ -238,7 +257,7 @@ export function openPrimerDialog(ctx: DocContext, opts: PrimerDialogMode) {
       const placed = placeEdited(savedSite, next, d.sequence, d.circular);
       if (placed) {
         savedSite = { start: placed.start, end: placed.end, strand: placed.strand };
-      } else if (!editing && !selectionBacked) {
+      } else if (!hasInitialSite) {
         // In empty/pasted create mode, keep following any binding site that appears.
         const sites = findBindingSites(next, d.sequence, d.circular);
         const still = sites.find(s => s.strand === savedSite!.strand && threePrimeKey(s) === threePrimeKey(savedSite!));
@@ -440,7 +459,7 @@ export function openPrimerDialog(ctx: DocContext, opts: PrimerDialogMode) {
   const libHint = h("span", { class: "sv-small sv-dim" });
   const libRow = h("label", { class: "sv-check-row sv-pdlg-lib-row" }, libCheckbox, libLabelText, libHint);
 
-  const submitBtn = h("button", { type: "button", class: "sv-btn sv-btn-primary", onclick: () => submit() }, editing ? "Save changes" : "Add primer") as HTMLButtonElement;
+  const submitBtn = h("button", { type: "button", class: "sv-btn sv-btn-primary", onclick: () => submit() }, editing ? "Save changes" : duplicating ? "Duplicate primer" : "Add primer") as HTMLButtonElement;
 
   const renderColorMenu = () => {
     const tint = color || "var(--accent)";
@@ -528,7 +547,8 @@ export function openPrimerDialog(ctx: DocContext, opts: PrimerDialogMode) {
 
   const renderLibraryRow = () => {
     const b = cleanBases(bases);
-    const effName = name.trim() || `Primer ${ctx.store.data.primers.length + 1}`;
+    const rawName = name.trim() || (editing ? editing.name : duplicating ? `${duplicating.name} copy` : `Primer ${ctx.store.data.primers.length + 1}`);
+    const effName = editing ? rawName : uniqueName(rawName, ctx.store.data.primers.map(p => p.name));
     if (!b) {
       libCheckbox.disabled = true;
       libCheckbox.checked = false;
@@ -1049,6 +1069,22 @@ export function openPrimerDialog(ctx: DocContext, opts: PrimerDialogMode) {
         toast(`Saved ${finalName} to the lab library.`, "success", 2500);
       }
       dlg.close();
+    } else if (duplicating) {
+      const p = buildDuplicatePrimer(
+        duplicating,
+        { name, bases: b, savedSite, note, color },
+        d.primers.map(x => x.name)
+      );
+      ctx.store.apply(
+        { ...d, primers: [...d.primers, p] },
+        "Duplicate primer",
+        { range: { start: p.start, end: p.end }, focus: { kind: "primer", id: p.id } }
+      );
+      if (saveToLib && !libraryMatch(primerLibrary.all, p.name, b).exact) {
+        primerLibrary.add([{ name: p.name, bases: b, notes: note.trim(), color }]);
+        toast(`Saved ${p.name} to the lab library.`, "success", 2500);
+      }
+      dlg.close();
     } else {
       const finalName = uniqueName(trimmedName || `Primer ${d.primers.length + 1}`, d.primers.map(p => p.name));
       const p: SeqPrimer = {
@@ -1099,13 +1135,13 @@ export function openPrimerDialog(ctx: DocContext, opts: PrimerDialogMode) {
   resizeObs.observe(previewBox);
   render();
 
-  // Focus Name (selected) when pre-filled from a selection, or Sequence when empty/editing.
+  // Focus Name (selected) when duplicating or pre-filled from a selection, or Sequence when empty/editing.
   requestAnimationFrame(() => {
-    if (!editing && !bases) {
-      seqInput.focus();
-    } else if (!editing) {
+    if (duplicating || (!editing && bases)) {
       nameInput.focus();
       nameInput.select();
+    } else if (!editing) {
+      seqInput.focus();
     } else {
       seqInput.focus();
       seqInput.setSelectionRange(seqInput.value.length, seqInput.value.length);

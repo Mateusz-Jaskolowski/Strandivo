@@ -55,6 +55,7 @@ export type MenuAction =
   | "copy-primer"
   | "copy-for-ordering"
   | "edit-primer"
+  | "duplicate-primer"
   | "copy-site"
   | "enzyme-details"
   | "digest"
@@ -201,6 +202,7 @@ export function menuFor(target: MenuTarget, c: MenuContext): MenuEntry[] {
       const tab = c.tab ?? (c.onMap ? "map" : "sequence");
       return tidy([
         item("edit-primer", "Edit primer…"),
+        item("duplicate-primer", "Duplicate primer…"),
         "separator",
         item("copy-primer", "Copy sequence"),
         item("copy-for-ordering", "Copy for ordering"),

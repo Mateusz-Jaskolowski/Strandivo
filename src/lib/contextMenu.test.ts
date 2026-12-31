@@ -113,16 +113,22 @@ test("features inside a protein can be turned into its regions", () => {
 
 test("primers: the other places they show, and a PCR product", () => {
   const inPrimers = labels({ kind: "primer", id: "plain" }, { tab: "primers" });
+  assert.deepEqual(inPrimers.slice(0, 2), ["Edit primer…", "Duplicate primer…"]);
   assert.ok(inPrimers.includes("Show on map") && inPrimers.includes("Show in sequence") && !inPrimers.includes("Show in Primers tab"));
   const onMap = labels({ kind: "primer", id: "plain" }, { onMap: true, tab: "map" });
+  assert.deepEqual(onMap.slice(0, 2), ["Edit primer…", "Duplicate primer…"]);
   assert.ok(!onMap.includes("Show on map") && onMap.includes("Show in sequence") && onMap.includes("Show in Primers tab"));
+  const inSequence = labels({ kind: "primer", id: "plain" }, { tab: "sequence" });
+  assert.deepEqual(inSequence.slice(0, 2), ["Edit primer…", "Duplicate primer…"]);
   // Without a tab, the sequence is assumed unless on the map.
   assert.ok(!labels({ kind: "primer", id: "plain" }).includes("Show in sequence"));
   assert.ok(labels({ kind: "primer", id: "plain" }).includes("PCR product…"));
 });
 
 test("primers: flipping only without a tail, and whether it is in the library", () => {
-  assert.equal(labels({ kind: "primer", id: "plain" })[0], "Edit primer…");
+  assert.deepEqual(labels({ kind: "primer", id: "plain" }).slice(0, 2), ["Edit primer…", "Duplicate primer…"]);
+  const dup = menuFor({ kind: "primer", id: "plain" }, context()).find(e => e !== "separator" && "action" in e && e.action === "duplicate-primer");
+  assert.deepEqual(dup, { action: "duplicate-primer", label: "Duplicate primer…" });
   assert.ok(labels({ kind: "primer", id: "plain" }).includes("Make it a reverse primer"));
   assert.ok(!labels({ kind: "primer", id: "tailed" }).some(l => l.startsWith("Make it")));
   let seenName: string | undefined;

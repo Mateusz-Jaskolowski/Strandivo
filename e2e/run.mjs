@@ -2275,6 +2275,187 @@ async function main() {
       await s.waitFor("window.__strandivo.tabs().length === 1 && window.__strandivo.activeTab() === 0", 5000);
     }
 
+    // --- duplicate primer: right-click, cancel, independent copy, undo/redo, save/reopen ---
+    {
+      const siteSeq = "ATGCGTACGTAGCTAGCTAGCA";
+      const dupSeq = "C".repeat(40) + siteSeq + "T".repeat(98) + siteSeq + "G".repeat(58);
+      const dupDoc = {
+        name: "dup-primer-test",
+        description: "",
+        circular: true,
+        sequence: dupSeq,
+        features: [],
+        primers: [
+          {
+            id: "dup-orig",
+            name: "Orig-F",
+            start: 40,
+            end: 61,
+            strand: 1,
+            bases: siteSeq,
+            color: "#6FAEE0",
+            notes: { note: ["Original note"] },
+            raw: {}
+          }
+        ],
+        sources: []
+      };
+      const saveAs = target => s.execAsync("const done = arguments[arguments.length - 1]; window.__strandivo.saveAs(arguments[0]).then(() => done(true), e => done(String(e)));", target);
+      const openCopy = async (from, tabs) => {
+        const copy = from.replace(/\.gb$/, "-copy.gb");
+        copyFileSync(from, copy);
+        await s.execAsync("const done = arguments[arguments.length - 1]; window.__TAURI_INTERNALS__.invoke('open_files', { paths: arguments[0] }).then(() => done(true), e => done(String(e)));", [copy]);
+        return s.waitFor(
+          `window.__strandivo.tabs().length === ${tabs} && window.__strandivo.activeTab() === ${tabs - 1} &&
+           window.__strandivo.tabs()[${tabs - 1}] === arguments[0] && window.__strandivo.store?.data`,
+          20000,
+          path.basename(copy)
+        );
+      };
+      const openRowMenu = id => s.exec(`window.__strandivoMenu = items => { window.__e2eMenu = items; };
+        const row = document.querySelector(".sv-primers tbody tr[data-id='" + arguments[0] + "']");
+        row.scrollIntoView({ block: 'center' });
+        const r = row.getBoundingClientRect();
+        row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + r.height / 2 }));
+        return (window.__e2eMenu || []).map(e => e === 'separator' ? '—' : e.label);`, id);
+      const primerSnap = () => s.exec(`${doc} return s.data.primers.map(p => ({ id: p.id, name: p.name, start: p.start, end: p.end, strand: p.strand, bases: p.bases, color: p.color ?? null, note: p.notes?.note ?? null }));`);
+
+      await s.exec("window.__strandivo.openNew(arguments[0]);", dupDoc);
+      await s.waitFor("window.__strandivo.tabs().length === 2 && window.__strandivo.activeTab() === 1 && window.__strandivo.store?.data.name === 'dup-primer-test'", 10000);
+      await s.click("button[data-tab=primers]");
+      await s.waitFor("document.querySelector(\".sv-primers tbody tr[data-id='dup-orig']\")", 5000);
+      const libBefore = await s.exec("return localStorage.getItem('strandivo.primerLibrary') || '[]';");
+      const origBefore = await primerSnap();
+
+      const dupMenu = await openRowMenu("dup-orig");
+      check(
+        "Right-clicking a primer offers Duplicate primer… below Edit primer…",
+        dupMenu[0] === "Edit primer…" && dupMenu[1] === "Duplicate primer…",
+        dupMenu.slice(0, 4).join(", ")
+      );
+      await s.exec("window.__e2eMenu.find(e => e.label === 'Duplicate primer…').run();");
+      check(
+        "Duplicate primer… opens the Duplicate Primer dialog pre-filled with a copy name",
+        await s.waitFor("document.querySelector('.sv-dialog-title')?.textContent === 'Duplicate Primer' && document.querySelector('.sv-pdlg-name')?.value === 'Orig-F copy'", 5000)
+      );
+      await s.exec(`const nameEl = document.querySelector('.sv-pdlg-name');
+        nameEl.value = 'Canceled Copy';
+        nameEl.dispatchEvent(new Event('input', { bubbles: true }));
+        const seqEl = document.querySelector('.sv-pdlg-seq-input');
+        seqEl.value = 'GG' + seqEl.value;
+        seqEl.dispatchEvent(new Event('input', { bubbles: true }));`);
+      await s.waitFor("document.querySelectorAll('.sv-pdlg-preview .sv-ctx-handle').length === 2", 5000);
+      const handle3 = await s.exec(`const btn = document.querySelector(".sv-pdlg-preview .sv-ctx-handle[aria-label='Drag or use arrows to move 3′ end']");
+        btn.scrollIntoView({ block: 'center' });
+        const r = btn.getBoundingClientRect();
+        return [r.left + r.width / 2, r.top + r.height / 2];`);
+      await s.drag(handle3, [handle3[0] + 24, handle3[1]]);
+      const draggedLen = await s.exec("return document.querySelector('.sv-pdlg-seq-input')?.value.length ?? 0;");
+      check("Dragging a primer end in Duplicate Primer updates the draft sequence", draggedLen > siteSeq.length + 2, `${draggedLen} nt`);
+      await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Cancel']", "xpath");
+      await s.waitFor("!document.querySelector('.sv-dialog')", 3000);
+      const afterCancel = await primerSnap();
+      check(
+        "Canceling Duplicate Primer after editing leaves the original primer and count unchanged",
+        JSON.stringify(afterCancel) === JSON.stringify(origBefore),
+        JSON.stringify(afterCancel)
+      );
+
+      // Re-open, preview the alternative binding site without adopting it, edit name/note/colour, and submit.
+      await openRowMenu("dup-orig");
+      await s.exec("window.__e2eMenu.find(e => e.label === 'Duplicate primer…').run();");
+      await s.waitFor("document.querySelector('.sv-pdlg-site-select')?.options.length >= 2", 5000);
+      await s.exec(`const sel = document.querySelector('.sv-pdlg-site-select');
+        sel.selectedIndex = 1;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));`);
+      check(
+        "Previewing another site in Duplicate Primer shows the preview banner without adopting it",
+        await s.waitFor("document.querySelector('.sv-pdlg-preview-banner') && !document.querySelector('.sv-pdlg-preview-banner').hidden", 3000)
+      );
+      await s.exec(`const nameEl = document.querySelector('.sv-pdlg-name');
+        nameEl.value = 'Orig-F variant';
+        nameEl.dispatchEvent(new Event('input', { bubbles: true }));
+        const noteEl = document.querySelector('.sv-pdlg-note');
+        noteEl.value = 'Variant note';
+        noteEl.dispatchEvent(new Event('input', { bubbles: true }));
+        document.querySelector('.sv-pdlg-color-btn').click();
+        document.querySelector(".sv-color-popover button[title='Teal']").click();`);
+      await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Duplicate primer']", "xpath");
+      await s.waitFor("!document.querySelector('.sv-dialog') && window.__strandivo.store.data.primers.length === 2", 5000);
+      const afterDup = await primerSnap();
+      const libAfter = await s.exec("return localStorage.getItem('strandivo.primerLibrary') || '[]';");
+      const [keptOrig, createdDup] = afterDup;
+      check(
+        "Submitting Duplicate Primer adds an independent copy on the saved site without touching the original or lab library",
+        afterDup.length === 2 &&
+          JSON.stringify(keptOrig) === JSON.stringify(origBefore[0]) &&
+          createdDup.id !== keptOrig.id &&
+          createdDup.name === "Orig-F variant" &&
+          createdDup.start === 40 &&
+          createdDup.end === 61 &&
+          createdDup.strand === 1 &&
+          createdDup.bases === siteSeq &&
+          createdDup.color === "#6CC2B0" &&
+          JSON.stringify(createdDup.note) === JSON.stringify(["Variant note"]) &&
+          libAfter === libBefore,
+        JSON.stringify(afterDup)
+      );
+
+      // Undo removes only the duplicate; Redo restores it.
+      await s.exec(`${doc} s.undo();`);
+      const afterUndo = await primerSnap();
+      check("Undo removes only the duplicated primer and keeps the original intact", JSON.stringify(afterUndo) === JSON.stringify(origBefore), JSON.stringify(afterUndo));
+      await s.exec(`${doc} s.redo();`);
+      const afterRedo = await primerSnap();
+      check("Redo restores the duplicated primer", JSON.stringify(afterRedo) === JSON.stringify(afterDup), JSON.stringify(afterRedo));
+
+      // Save and reopen preserves both primers cleanly.
+      const dupPath = path.join(path.dirname(savedPath), "dup-primers.gb");
+      const dupSaved = await saveAs(dupPath);
+      const dupReopened = dupSaved === true && (await openCopy(dupPath, 3)) ? await primerSnap() : null;
+      const comparable = list => list?.map(({ id: _id, ...rest }) => rest);
+      check(
+        "Saving and reopening preserves both original and duplicated primers with distinct identities",
+        dupSaved === true &&
+          dupReopened?.length === 2 &&
+          dupReopened[0].id !== dupReopened[1].id &&
+          JSON.stringify(comparable(dupReopened)) === JSON.stringify(comparable(afterDup)),
+        JSON.stringify(dupReopened)
+      );
+      await s.exec("window.__strandivo.showTab(2); window.__strandivo.closeTab();");
+      await s.waitFor("window.__strandivo.tabs().length === 2", 5000);
+
+      // Editing and then deleting the duplicate leaves the original intact.
+      await s.exec("window.__strandivo.showTab(1);");
+      await s.waitFor("document.querySelectorAll('.sv-primers tbody tr').length === 2", 5000);
+      await openRowMenu(createdDup.id);
+      await s.exec("window.__e2eMenu.find(e => e.label === 'Edit primer…').run();");
+      await s.waitFor("document.querySelector('.sv-pdlg-name')", 5000);
+      await s.exec(`const nameEl = document.querySelector('.sv-pdlg-name');
+        nameEl.value = 'Orig-F edited';
+        nameEl.dispatchEvent(new Event('input', { bubbles: true }));`);
+      await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Save changes']", "xpath");
+      await s.waitFor("!document.querySelector('.sv-dialog') && window.__strandivo.store.data.primers.some(p => p.name === 'Orig-F edited')", 5000);
+      const afterEditDup = await primerSnap();
+      check(
+        "Editing the duplicate leaves the original primer untouched",
+        JSON.stringify(afterEditDup[0]) === JSON.stringify(origBefore[0]) && afterEditDup[1].name === "Orig-F edited",
+        JSON.stringify(afterEditDup)
+      );
+      await openRowMenu(createdDup.id);
+      await s.exec("window.__e2eMenu.find(e => e.label === 'Delete primer').run(); delete window.__strandivoMenu;");
+      await s.waitFor("window.__strandivo.store.data.primers.length === 1", 5000);
+      const afterDeleteDup = await primerSnap();
+      check(
+        "Deleting the duplicate leaves the original primer untouched",
+        JSON.stringify(afterDeleteDup) === JSON.stringify(origBefore),
+        JSON.stringify(afterDeleteDup)
+      );
+      await saveAs(dupPath);
+      await s.exec("window.__strandivo.showTab(1); window.__strandivo.closeTab();");
+      await s.waitFor("window.__strandivo.tabs().length === 1 && window.__strandivo.activeTab() === 0", 5000);
+    }
+
     // --- Dam methylation: two XbaI sites, one running on into a GATC ---
     // With no strain given, Dam⁺ is assumed: the first site is drawn with an "m" and doesn't
     // cut, so XbaI counts as cutting once and the digest gives one linear band. Choosing a

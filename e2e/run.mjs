@@ -286,6 +286,24 @@ const hasAaNextToBp = (parts, bp, aa, { tm = false } = {}) => {
   return i >= 0 && parts[i + 1] === `${aa} aa` && parts.some(p => /^GC [\d.]+%$/.test(p)) && (!tm || parts.some(p => /^Tm /.test(p)));
 };
 const hasBpWithoutAa = parts => parts.some(p => /^[\d,]+ bp$/.test(p)) && !parts.some(p => /^[\d,]+ aa$/.test(p));
+const inspectorSelection = s => s.exec(`
+  const facts = root => {
+    const out = [];
+    if (!root) return out;
+    const dts = root.querySelectorAll('dt');
+    const dds = root.querySelectorAll('dd');
+    for (let i = 0; i < dts.length; i++) out.push([dts[i].textContent, dds[i]?.textContent ?? '']);
+    return out;
+  };
+  const head = document.querySelector('.sv-inspector .sv-insp-head');
+  const prot = document.querySelector('.sv-inspector [data-section="protein"]');
+  return {
+    headFacts: facts(head?.querySelector('.sv-facts')),
+    hasProtein: !!prot,
+    proteinText: prot?.textContent ?? '',
+    proteinFacts: facts(prot?.querySelector('.sv-facts')),
+    hasCopyProtein: Array.from(prot?.querySelectorAll('button') ?? []).some(b => b.textContent.trim() === 'Copy protein')
+  };`);
 
 /**
  * Exercise real clicks: a codon is plain DNA, while its name and double-click select the CDS.
@@ -393,8 +411,15 @@ async function checkCodonGestures(s, root, label) {
 
 async function checkCodonStatus(s) {
   await s.exec(`${doc} s.selectRange({ start: 100, end: 114 }, null, 'e2e');`);
+  await s.waitFor("document.querySelector('.sv-inspector .sv-insp-head')?.textContent.includes('101–115')", 3000);
   const plain = await statusParts(s);
+  const plainInsp = await inspectorSelection(s);
   check("Ordinary DNA selection shows bp, GC and Tm without aa", hasBpWithoutAa(plain) && plain.includes("15 bp") && plain.some(p => /^GC [\d.]+%$/.test(p)) && plain.some(p => /^Tm /.test(p)), JSON.stringify(plain));
+  check(
+    "Ordinary DNA selection does not show codon Amino acids or Protein properties in the inspector",
+    !plainInsp.headFacts.some(([k]) => k === "Amino acids") && !plainInsp.hasProtein,
+    JSON.stringify(plainInsp)
+  );
   const tagPos = await s.exec(`${doc}
     const pos = s.data.sequence.toUpperCase().indexOf('TAG');
     if (pos < 0 || pos + 6 > s.length) return -1;
@@ -403,19 +428,48 @@ async function checkCodonStatus(s) {
     return pos;`);
   check("Amber stop codon test site found", tagPos >= 0, String(tagPos));
   if (tagPos < 0) return;
+  await s.waitFor("document.querySelector('.sv-inspector [data-section=\"protein\"]')?.textContent.includes('Stop codon selected.')", 3000);
   const stopOff = await statusParts(s);
+  const stopOffInsp = await inspectorSelection(s);
   check("A selected TAG stop codon shows 0 aa with amber suppression off", hasAaNextToBp(stopOff, 3, 0), JSON.stringify(stopOff));
+  check(
+    "Selection inspector shows 0 aa and stop notice for a selected TAG codon with amber suppression off",
+    stopOffInsp.headFacts.some(([k, v]) => k === "Amino acids" && v === "0 aa") &&
+      stopOffInsp.hasProtein &&
+      /Stop codon selected\./.test(stopOffInsp.proteinText) &&
+      !stopOffInsp.hasCopyProtein,
+    JSON.stringify(stopOffInsp)
+  );
   try {
     await s.exec("return window.__strandivo.saveSettings({ amberAsQ: true })");
     const became1 = await s.waitFor("Array.from(document.querySelectorAll('.sv-status-left span')).map(x => x.textContent).includes('1 aa')", 5000);
+    const inspUpdated = await s.waitFor("document.querySelector('.sv-inspector [data-section=\"protein\"]')?.textContent.includes('0.1 kDa')", 5000);
     const stopOn = await statusParts(s);
+    const stopOnInsp = await inspectorSelection(s);
     check("Turning amber suppression on updates a selected TAG codon to 1 aa", became1 && hasAaNextToBp(stopOn, 3, 1), JSON.stringify(stopOn));
+    check(
+      "Turning amber suppression on updates the Selection inspector live with 1 aa, mass and Copy protein",
+      inspUpdated &&
+        stopOnInsp.headFacts.some(([k, v]) => k === "Amino acids" && v === "1 aa") &&
+        stopOnInsp.proteinFacts.some(([k, v]) => k === "Mass" && v === "0.1 kDa") &&
+        stopOnInsp.hasCopyProtein,
+      JSON.stringify(stopOnInsp)
+    );
   } finally {
     await s.exec("return window.__strandivo.saveSettings({ amberAsQ: false })");
   }
   const backTo0 = await s.waitFor("Array.from(document.querySelectorAll('.sv-status-left span')).map(x => x.textContent).includes('0 aa')", 5000);
+  const inspReverted = await s.waitFor("document.querySelector('.sv-inspector [data-section=\"protein\"]')?.textContent.includes('Stop codon selected.')", 5000);
   const stopRestored = await statusParts(s);
+  const stopRestoredInsp = await inspectorSelection(s);
   check("Turning amber suppression off updates a selected TAG codon back to 0 aa", backTo0 && hasAaNextToBp(stopRestored, 3, 0), JSON.stringify(stopRestored));
+  check(
+    "Turning amber suppression off reverts the Selection inspector live back to 0 aa and stop notice",
+    inspReverted &&
+      stopRestoredInsp.headFacts.some(([k, v]) => k === "Amino acids" && v === "0 aa") &&
+      !stopRestoredInsp.hasCopyProtein,
+    JSON.stringify(stopRestoredInsp)
+  );
   await s.exec(`${doc} s.apply({ ...s.data, sequence: s.data.sequence.slice(0, arguments[0]) + 'AAA' + s.data.sequence.slice(arguments[0] + 3) }, 'Replace amber codon');`, tagPos);
   const afterEdit = await statusParts(s);
   check("A sequence edit clears the codon selection's aa count", hasBpWithoutAa(afterEdit), JSON.stringify(afterEdit));
@@ -426,6 +480,72 @@ async function checkCodonStatus(s) {
   const afterRedo = await statusParts(s);
   check("Redo clears the codon selection and its status-bar aa count again", hasBpWithoutAa(afterRedo), JSON.stringify(afterRedo));
   await s.exec(`${doc} s.undo(); s.undo();`);
+}
+
+async function checkCodonInspector(s) {
+  // Jump to AmpR residue 163 (Trp) so a 5-codon drag includes Trp and displays Mass, ε280 and A280.
+  const ampId = await s.exec(`${doc}
+    const f = s.data.features.find(f => f.name === 'AmpR');
+    if (!f) return null;
+    s.select({ range: null, caret: f.end - 162 * 3 }, 'e2e');
+    return f.id;`);
+  check("AmpR residue 163 is drawn in the Sequence tab", !!ampId && await s.waitFor(`document.querySelector('.sv-seq .sv-codon[data-id="${ampId}"][data-codon-index="163"]')`, 5000));
+  if (!ampId) return;
+  const span = await s.exec(`
+    const w = document.querySelector('.sv-seq .sv-codon[data-id="' + arguments[0] + '"][data-codon-index="163"]');
+    const row = w?.closest('.sv-row');
+    if (!row) return null;
+    const list = Array.from(row.querySelectorAll('.sv-codon[data-id="' + arguments[0] + '"]'))
+      .map(el => Number(el.dataset.codonIndex))
+      .sort((a, b) => a - b);
+    const at = list.indexOf(163);
+    if (at < 0 || list.length < 5) return null;
+    const start = Math.max(0, Math.min(at - 2, list.length - 5));
+    const slice = list.slice(start, start + 5);
+    return { from: slice[0], to: slice[4] };`, ampId);
+  check("A contiguous 5-codon stretch around AmpR W163 fits on one row", !!span, JSON.stringify(span));
+  if (!span) return;
+  const hit = idx => `.sv-seq .sv-codon[data-id="${ampId}"][data-codon-index="${idx}"]`;
+  await s.click(hit(span.from));
+  const points = await s.exec("return arguments[0].map(css => { const r = document.querySelector(css).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });", [hit(span.from), hit(span.to)]);
+  await s.drag(points[0], points[1]);
+  await s.waitFor("document.querySelector('.sv-inspector [data-section=\"protein\"]')?.textContent.includes('M⁻¹ cm⁻¹')", 3000);
+  const dragged = await inspectorSelection(s);
+  const lenIdx = dragged.headFacts.findIndex(([k]) => k === "Length");
+  check(
+    "Dragging amino acids in a CDS shows Amino acids, Mass, ε280, A280 and Copy protein in the Selection inspector",
+    lenIdx >= 0 &&
+      dragged.headFacts[lenIdx + 1]?.[0] === "Amino acids" &&
+      dragged.headFacts[lenIdx + 1]?.[1] === "5 aa" &&
+      dragged.hasProtein &&
+      dragged.proteinText.includes(`AmpR · residues ${span.from}–${span.to}`) &&
+      dragged.proteinFacts.some(([k, v]) => k === "Mass" && /^\d+\.\d kDa$/.test(v)) &&
+      dragged.proteinFacts.some(([k, v]) => k === "ε280" && /M⁻¹ cm⁻¹/.test(v)) &&
+      dragged.proteinFacts.some(([k, v]) => k === "A280" && /at 1 mg\/mL/.test(v)) &&
+      dragged.hasCopyProtein,
+    JSON.stringify(dragged)
+  );
+  const copiedProtein = await s.exec(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.__aaCopied = text; } } });
+    Array.from(document.querySelectorAll('.sv-inspector [data-section="protein"] button')).find(b => b.textContent.trim() === 'Copy protein')?.click();
+    const out = window.__aaCopied; delete navigator.clipboard; delete window.__aaCopied; return out;`);
+  check("Copy protein in the Selection inspector copies the selected amino acids", typeof copiedProtein === "string" && copiedProtein.length === 5 && copiedProtein.includes("W"), String(copiedProtein));
+  // Separate Ctrl/⌘-picked codons show Amino acids in the header, without a polypeptide Protein section.
+  await s.click(hit(span.from));
+  await s.modifiedClick(hit(span.to), [CTRL]);
+  await s.waitFor("document.querySelector('.sv-inspector .sv-insp-head')?.textContent.includes('Stretches') && !document.querySelector('.sv-inspector [data-section=\"protein\"]')", 3000);
+  const separate = await inspectorSelection(s);
+  const sepLenIdx = separate.headFacts.findIndex(([k]) => k === "Length");
+  check(
+    "Separate Ctrl-picked codons show Amino acids in the Selection header without a Protein section",
+    sepLenIdx >= 0 &&
+      separate.headFacts[sepLenIdx + 1]?.[0] === "Amino acids" &&
+      separate.headFacts[sepLenIdx + 1]?.[1] === "2 aa" &&
+      !separate.hasProtein,
+    JSON.stringify(separate)
+  );
+  // Return to the top of the sequence so the following lacZ-alpha checks find its rows rendered.
+  await s.exec(`${doc} s.select({ range: null, caret: 200 }, 'e2e');`);
+  await s.waitFor("document.querySelector('.sv-feature-bar')", 3000);
 }
 
 /** Collect timings on the visible Sequence tab. The second animation frame gives
@@ -800,6 +920,7 @@ async function main() {
     await s.click("//button[contains(@class,'sv-chip')][normalize-space()='Colour amino acids']", "xpath");
     await checkCodonEdges(s);
     await checkCodonStatus(s);
+    await checkCodonInspector(s);
     const lacIdSeq = await s.exec(addTouching);
     await sleep(400);
     const seqTops = await s.exec(`const bar = document.querySelector('.sv-feature-bar[data-id="e2e-touch"]'); const lac = bar && bar.parentElement.querySelector('.sv-feature-bar[data-id="' + ${JSON.stringify(lacIdSeq)} + '"]'); return [lac?.style.top, bar?.style.top];`);

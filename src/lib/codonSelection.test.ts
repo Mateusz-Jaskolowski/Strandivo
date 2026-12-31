@@ -4,8 +4,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DocStore } from "../doc/store.ts";
-import { codonRanges, pickCodons, selectedAminoAcidCount, type CodonRef } from "./codonSelection.ts";
+import { codonRanges, pickCodons, selectedAminoAcidCount, selectedCodonProtein, type CodonRef } from "./codonSelection.ts";
 import { useAmberSuppression } from "./genetics.ts";
+import { proteinProperties } from "./proteinProperties.ts";
 import type { SeqData, SeqFeature } from "./seqdata.ts";
 
 const ref = (index: number, feature = "cds"): CodonRef => ({ feature, index });
@@ -257,4 +258,253 @@ test("selectedAminoAcidCount integrates with DocStore selection, edits, and undo
   assert.equal(selectedAminoAcidCount(store.data, store.selection.codons), null);
   store.undo();
   assert.equal(selectedAminoAcidCount(store.data, store.selection.codons), 2);
+});
+
+test("selectedCodonProtein returns null for ordinary selections and invalid or stale picks", () => {
+  const full = docWith("ATGGCTAAA", [cds("cds", 0, 8)]);
+  assert.equal(selectedCodonProtein(full, undefined), null);
+  assert.equal(selectedCodonProtein(full, { picks: [], anchor: ref(1) }), null);
+  assert.equal(selectedCodonProtein(docWith("", [cds("cds", 0, 2)]), picks(1)), null);
+  assert.equal(selectedCodonProtein(full, { picks: [ref(0), ref(-1), ref(1.5), ref(4)], anchor: ref(1) }), null);
+  assert.equal(selectedCodonProtein(docWith("ATGGCTAAA", []), picks(1)), null);
+  assert.equal(selectedCodonProtein(docWith("ATGGCTAAA", [cds("cds", 0, 8, { type: "misc_feature" })]), picks(1)), null);
+});
+
+test("selectedCodonProtein calculates properties for single codon, forward/reverse drags, and unsorted or duplicated picks", () => {
+  // Forward: 1=ATG(M), 2=TGG(W), 3=TAT(Y), 4=TGT(C), 5=TGC(C)
+  const fwd = docWith("ATGTGGTATTGTTGC", [cds("cds", 0, 14)]);
+  const single = selectedCodonProtein(fwd, picks(2));
+  assert.ok(single?.contiguous);
+  assert.equal(single.aaCount, 1);
+  assert.equal(single.contiguous.feature.id, "cds");
+  assert.equal(single.contiguous.startResidue, 2);
+  assert.equal(single.contiguous.endResidue, 2);
+  assert.equal(single.contiguous.sequence, "W");
+  assert.equal(single.contiguous.chain, "W");
+  assert.deepEqual(single.contiguous.properties, proteinProperties("W"));
+  assert.equal(single.contiguous.properties.reduced, 5500);
+  assert.equal(single.contiguous.stopResidue, null);
+  assert.equal(single.contiguous.startsWithStop, false);
+  assert.equal(single.contiguous.endsWithStop, false);
+
+  // Forward drag and backward drag yield identical contiguous peptide with 2 Cys (disulfides).
+  const dragFwd = selectedCodonProtein(fwd, pickCodons(undefined, ref(5), false, false, ref(1)));
+  const dragBack = selectedCodonProtein(fwd, pickCodons(undefined, ref(1), false, false, ref(5)));
+  const unsortedDup = selectedCodonProtein(fwd, {
+    picks: [ref(4), ref(2), ref(5), ref(2), ref(1), ref(3), ref(1, "deleted")],
+    anchor: ref(4)
+  });
+  for (const res of [dragFwd, dragBack, unsortedDup]) {
+    assert.ok(res?.contiguous);
+    assert.equal(res.aaCount, 5);
+    assert.equal(res.contiguous.startResidue, 1);
+    assert.equal(res.contiguous.endResidue, 5);
+    assert.equal(res.contiguous.sequence, "MWYCC");
+    assert.equal(res.contiguous.chain, "MWYCC");
+    assert.deepEqual(res.contiguous.properties, proteinProperties("MWYCC"));
+    assert.equal(res.contiguous.properties.cys, 2);
+    assert.equal(res.contiguous.properties.reduced, 5500 + 1490);
+    assert.equal(res.contiguous.properties.cystines, 5500 + 1490 + 125);
+  }
+
+  // Reverse-strand CDS: top strand "GCAACAATACCACAT" -> revcomp "ATGTGGTATTGTTGC" = MWYCC
+  const rev = docWith("GCAACAATACCACAT", [cds("rev", 0, 14, { strand: -1 })]);
+  const revDrag = selectedCodonProtein(rev, pickCodons(undefined, ref(2, "rev"), false, false, ref(4, "rev")));
+  assert.ok(revDrag?.contiguous);
+  assert.equal(revDrag.aaCount, 3);
+  assert.equal(revDrag.contiguous.startResidue, 2);
+  assert.equal(revDrag.contiguous.endResidue, 4);
+  assert.equal(revDrag.contiguous.sequence, "WYC");
+  assert.equal(revDrag.contiguous.chain, "WYC");
+  assert.deepEqual(revDrag.contiguous.properties, proteinProperties("WYC"));
+});
+
+test("selectedCodonProtein handles absence of Trp/Tyr/Cys and unknown residue X", () => {
+  // 1=ATG(M), 2=GCT(A), 3=AAA(K), 4=GGN(X)
+  const d = docWith("ATGGCTAAAGGN", [cds("cds", 0, 11)]);
+  const noChromophore = selectedCodonProtein(d, pickCodons(picks(1), ref(3), false, true));
+  assert.ok(noChromophore?.contiguous);
+  assert.equal(noChromophore.aaCount, 3);
+  assert.equal(noChromophore.contiguous.sequence, "MAK");
+  assert.equal(noChromophore.contiguous.properties.trp, 0);
+  assert.equal(noChromophore.contiguous.properties.tyr, 0);
+  assert.equal(noChromophore.contiguous.properties.cys, 0);
+  assert.equal(noChromophore.contiguous.properties.reduced, 0);
+  assert.ok(noChromophore.contiguous.properties.mass !== null);
+
+  const withUnknown = selectedCodonProtein(d, pickCodons(picks(1), ref(4), false, true));
+  assert.ok(withUnknown?.contiguous);
+  assert.equal(withUnknown.aaCount, 4);
+  assert.equal(withUnknown.contiguous.sequence, "MAKX");
+  assert.equal(withUnknown.contiguous.chain, "MAKX");
+  assert.equal(withUnknown.contiguous.properties.unknown, 1);
+  assert.equal(withUnknown.contiguous.properties.mass, null);
+  assert.equal(withUnknown.contiguous.properties.reduced, null);
+});
+
+test("selectedCodonProtein handles terminal stop, internal stop in CDS coordinates, and stop-leading selections", () => {
+  // 1=ATG(M), 2=TGG(W), 3=TAT(Y), 4=TAA(*), 5=TGT(C), 6=TGC(C), 7=TGA(*)
+  const d = docWith("ATGTGGTATTAATGTTGCTGA", [cds("cds", 0, 20)]);
+
+  // Terminal stop (residues 2–4: WY*)
+  const term = selectedCodonProtein(d, pickCodons(picks(2), ref(4), false, true));
+  assert.ok(term?.contiguous);
+  assert.equal(term.aaCount, 2);
+  assert.equal(term.contiguous.startResidue, 2);
+  assert.equal(term.contiguous.endResidue, 4);
+  assert.equal(term.contiguous.sequence, "WY*");
+  assert.equal(term.contiguous.chain, "WY");
+  assert.equal(term.contiguous.stopResidue, null);
+  assert.equal(term.contiguous.startsWithStop, false);
+  assert.equal(term.contiguous.endsWithStop, true);
+  assert.deepEqual(term.contiguous.properties, proteinProperties("WY*"));
+
+  // Internal stop (residues 2–6: WY*CC) -> stop at CDS residue 4!
+  const internal = selectedCodonProtein(d, pickCodons(picks(2), ref(6), false, true));
+  assert.ok(internal?.contiguous);
+  assert.equal(internal.aaCount, 4);
+  assert.equal(internal.aaCount, selectedAminoAcidCount(d, pickCodons(picks(2), ref(6), false, true)));
+  assert.equal(internal.contiguous.startResidue, 2);
+  assert.equal(internal.contiguous.endResidue, 6);
+  assert.equal(internal.contiguous.sequence, "WY*CC");
+  assert.equal(internal.contiguous.chain, "WY");
+  assert.equal(internal.contiguous.stopResidue, 4);
+  assert.equal(internal.contiguous.startsWithStop, false);
+  assert.equal(internal.contiguous.endsWithStop, false);
+  assert.equal(internal.contiguous.properties.residues, 2);
+  assert.equal(internal.contiguous.properties.cys, 0);
+
+  // Stop-only pick (residue 4: *)
+  const stopOnly = selectedCodonProtein(d, picks(4));
+  assert.ok(stopOnly?.contiguous);
+  assert.equal(stopOnly.aaCount, 0);
+  assert.equal(stopOnly.contiguous.startResidue, 4);
+  assert.equal(stopOnly.contiguous.endResidue, 4);
+  assert.equal(stopOnly.contiguous.sequence, "*");
+  assert.equal(stopOnly.contiguous.chain, "");
+  assert.equal(stopOnly.contiguous.stopResidue, null);
+  assert.equal(stopOnly.contiguous.startsWithStop, true);
+  assert.equal(stopOnly.contiguous.endsWithStop, true);
+  assert.equal(stopOnly.contiguous.properties.mass, null);
+
+  // Span starting with a stop (residues 4–6: *CC)
+  const leadingStop = selectedCodonProtein(d, pickCodons(picks(4), ref(6), false, true));
+  assert.ok(leadingStop?.contiguous);
+  assert.equal(leadingStop.aaCount, 2);
+  assert.equal(leadingStop.contiguous.sequence, "*CC");
+  assert.equal(leadingStop.contiguous.chain, "");
+  assert.equal(leadingStop.contiguous.stopResidue, 4);
+  assert.equal(leadingStop.contiguous.startsWithStop, true);
+  assert.equal(leadingStop.contiguous.endsWithStop, false);
+  assert.equal(leadingStop.contiguous.properties.mass, null);
+});
+
+test("selectedCodonProtein respects /codon_start, U-as-T, spliced exons across an intron, and circular origin-split codons", () => {
+  // Forward /codon_start=2 with U-as-T: skips 'A', codon 1=AUG(M), codon 2=UGG(W)
+  const csFwd = docWith("AAUGUGG", [cds("cds", 0, 6, { notes: { codon_start: ["2"] } })]);
+  const csRes = selectedCodonProtein(csFwd, pickCodons(picks(1), ref(2), false, true));
+  assert.ok(csRes?.contiguous);
+  assert.equal(csRes.aaCount, 2);
+  assert.equal(csRes.contiguous.sequence, "MW");
+  assert.equal(csRes.contiguous.properties.reduced, 5500);
+
+  // Reverse /codon_start=3 with U-as-T: skips indices 7,6; [5..3]=CAU -> AUG(M), [2..0]=CCA -> UGG(W)
+  const csRev = docWith("CCACAUGG", [cds("cds", 0, 7, { strand: -1, notes: { codon_start: ["3"] } })]);
+  const csRevRes = selectedCodonProtein(csRev, pickCodons(picks(1), ref(2), false, true));
+  assert.ok(csRevRes?.contiguous);
+  assert.equal(csRevRes.contiguous.sequence, "MW");
+
+  // Spliced exons across an intron (DNA ranges are split, yet residues 1–2 are contiguous!).
+  // Exon 1: [0..1]="AT", Exon 2: [10..13]="GTGG" -> codon 1="ATG"(M), codon 2="TGG"(W)
+  const spliced = docWith("ATCCCCCCCCGTGG", [cds("cds", 0, 13, { locations: [{ start: 0, end: 1 }, { start: 10, end: 13 }] })], false);
+  const splicedSel = pickCodons(picks(1), ref(2), false, true);
+  assert.equal(codonRanges(spliced, splicedSel).length, 2);
+  const splicedRes = selectedCodonProtein(spliced, splicedSel);
+  assert.ok(splicedRes?.contiguous);
+  assert.equal(splicedRes.aaCount, 2);
+  assert.equal(splicedRes.contiguous.startResidue, 1);
+  assert.equal(splicedRes.contiguous.endResidue, 2);
+  assert.equal(splicedRes.contiguous.sequence, "MW");
+  assert.equal(splicedRes.contiguous.properties.reduced, 5500);
+
+  // Circular origin-split forward CDS: [8..9]="AT" + [0..3]="GTGG" -> codon 1="ATG"(M), codon 2="TGG"(W)
+  const circFwd = docWith("GTGGCCCCAT", [cds("cds", 8, 3)], true);
+  const circFwdRes = selectedCodonProtein(circFwd, pickCodons(picks(1), ref(2), false, true));
+  assert.ok(circFwdRes?.contiguous);
+  assert.equal(circFwdRes.contiguous.sequence, "MW");
+
+  // Circular origin-split reverse CDS: indices [1,0,9]="T","A","C" -> comp "ATG"(M); [8,7,6]="A","C","C" -> comp "TGG"(W)
+  const circRev = docWith("ATCCCCCCAC", [cds("cds", 6, 1, { strand: -1 })], true);
+  const circRevRes = selectedCodonProtein(circRev, pickCodons(picks(1), ref(2), false, true));
+  assert.ok(circRevRes?.contiguous);
+  assert.equal(circRevRes.contiguous.sequence, "MW");
+});
+
+test("selectedCodonProtein respects amber suppression via parameter and global setting", () => {
+  // 1=ATG(M), 2=TAG(*/Q), 3=TGG(W)
+  const d = docWith("ATGTAGTGG", [cds("cds", 0, 8)]);
+  const span = pickCodons(picks(1), ref(3), false, true);
+
+  const off = selectedCodonProtein(d, span, false);
+  assert.ok(off?.contiguous);
+  assert.equal(off.aaCount, 2);
+  assert.equal(off.contiguous.sequence, "M*W");
+  assert.equal(off.contiguous.chain, "M");
+  assert.equal(off.contiguous.stopResidue, 2);
+  assert.equal(off.contiguous.properties.trp, 0);
+
+  const on = selectedCodonProtein(d, span, true);
+  assert.ok(on?.contiguous);
+  assert.equal(on.aaCount, 3);
+  assert.equal(on.contiguous.sequence, "MQW");
+  assert.equal(on.contiguous.chain, "MQW");
+  assert.equal(on.contiguous.stopResidue, null);
+  assert.equal(on.contiguous.properties.trp, 1);
+  assert.equal(on.contiguous.properties.reduced, 5500);
+
+  // Global useAmberSuppression setting (used by Inspector and status bar)
+  try {
+    useAmberSuppression(true);
+    const globOn = selectedCodonProtein(d, picks(2));
+    assert.ok(globOn?.contiguous);
+    assert.equal(globOn.aaCount, 1);
+    assert.equal(globOn.contiguous.sequence, "Q");
+    assert.equal(globOn.contiguous.startsWithStop, false);
+    assert.ok(globOn.contiguous.properties.mass !== null);
+  } finally {
+    useAmberSuppression(false);
+  }
+  const globOff = selectedCodonProtein(d, picks(2));
+  assert.ok(globOff?.contiguous);
+  assert.equal(globOff.aaCount, 0);
+  assert.equal(globOff.contiguous.sequence, "*");
+  assert.equal(globOff.contiguous.startsWithStop, true);
+  assert.equal(globOff.contiguous.properties.mass, null);
+});
+
+test("selectedCodonProtein sets contiguous to null for non-contiguous or multi-CDS picks while keeping aaCount", () => {
+  const d = docWith("ATGTGGTATTGTTGC", [
+    cds("a", 0, 14, { strand: 1 }),
+    cds("b", 0, 14, { strand: -1 })
+  ]);
+
+  // Separate ⌘/Ctrl-picked codons in the same CDS: residues 1 and 4 (gap at 2–3)
+  const separate = pickCodons(picks(1), ref(4, "a"), true, false);
+  // Note: picks(1) uses feature "cds", so build with feature "a" explicitly:
+  const sepA = pickCodons(pickCodons(undefined, ref(1, "a"), false, false), ref(4, "a"), true, false);
+  const sepRes = selectedCodonProtein(d, sepA);
+  assert.ok(sepRes);
+  assert.equal(sepRes.aaCount, 2);
+  assert.equal(sepRes.aaCount, selectedAminoAcidCount(d, sepA));
+  assert.equal(sepRes.contiguous, null);
+  // Sanity: stale 'cds' in `separate` was ignored so only valid 'a':4 remains -> single contiguous residue!
+  assert.equal(selectedCodonProtein(d, separate)?.contiguous?.startResidue, 4);
+
+  // Picks across multiple CDSs (even overlapping the same bases) -> contiguous is null.
+  const multiCds = { picks: [ref(1, "a"), ref(2, "b")], anchor: ref(1, "a") };
+  const multiRes = selectedCodonProtein(d, multiCds);
+  assert.ok(multiRes);
+  assert.equal(multiRes.aaCount, 2);
+  assert.equal(multiRes.aaCount, selectedAminoAcidCount(d, multiCds));
+  assert.equal(multiRes.contiguous, null);
 });

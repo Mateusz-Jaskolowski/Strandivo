@@ -51,6 +51,7 @@ import { foldOffered, foldRows } from "../lib/foldRegions.ts";
 import { proteinRegionBrowser, regionReference } from "./proteinDiagram.ts";
 import { openProteinDialog } from "./proteinDialog.ts";
 import { absorbance, extinctionNote, kilodaltons, proteinProperties, type ProteinProperties } from "../lib/proteinProperties.ts";
+import { selectedCodonProtein, type CodonSelection, type ContiguousCodonProtein } from "../lib/codonSelection.ts";
 import { openDigestDialog } from "./digestDialog.ts";
 import { openEnzymeDialog } from "./enzymeDialog.ts";
 import { enzymesText } from "../lib/enzymePick.ts";
@@ -160,7 +161,8 @@ export class Inspector {
     // identifies which CDS was clicked, even when several overlap.
     const picks = codons?.picks;
     const owner = picks?.length && picks.every(p => p.feature === picks[0].feature) ? picks[0].feature : undefined;
-    const key = `${owner}:${focus?.kind}:${focus?.id}:${focus?.region}:${range?.start}:${range?.end}:${range ? "" : caret}:${this.ctx.tab}:${enzymes?.join(",") ?? ""}:${ranges?.map(r => `${r.start}-${r.end}`).join(",") ?? ""}`;
+    const codonKey = picks?.length ? picks.map(p => `${p.feature}@${p.index}`).join(",") : "";
+    const key = `${owner}:${codonKey}:${focus?.kind}:${focus?.id}:${focus?.region}:${range?.start}:${range?.end}:${range ? "" : caret}:${this.ctx.tab}:${enzymes?.join(",") ?? ""}:${ranges?.map(r => `${r.start}-${r.end}`).join(",") ?? ""}`;
     // Don't rebuild (and lose focus in a field) when nothing relevant changed.
     if (key === this.lastKey && this.el.childElementCount) return;
     this.lastKey = key;
@@ -168,7 +170,7 @@ export class Inspector {
     this.updateRegionList = () => {};
     const d = this.ctx.store.data;
     let content: Node[];
-    if (ranges) content = this.multipleRanges(ranges, owner);
+    if (ranges) content = this.multipleRanges(ranges, owner, codons);
     else if (focus?.kind === "feature") {
       const f = d.features.find(x => x.id === focus.id);
       content = f ? this.feature(f) : this.overview();
@@ -183,7 +185,7 @@ export class Inspector {
     } else if (focus?.kind === "orf") {
       const o = orfs(d, this.ctx.options.orfOptions).find(x => x.id === focus.id);
       content = o ? this.orf(o) : range ? this.range(range) : this.overview();
-    } else if (range) content = this.range(range, owner);
+    } else if (range) content = this.range(range, owner, codons);
     else content = this.overview();
     // A field marked data-keep (the primer's sequence, edited live) keeps focus and caret
     // across the redraw its own edit causes, and keystrokes made since it last applied.
@@ -511,13 +513,8 @@ export class Inspector {
       regionsOf(f).length ? "Details & schematic…" : "Details…");
   }
 
-  /**
-   * A protein's mass and extinction coefficient (`src/lib/proteinProperties.ts`), and the
-   * way to its dialog, which has the rest. Both coefficients show once it has a pair of
-   * Cys, as which applies depends on where the protein folds. A note about the numbers
-   * stays while the section is folded.
-   */
-  private proteinSection(p: ProteinProperties, details: HTMLButtonElement, compact = false): Node {
+  /** Mass, ε280 and A280 facts for a protein or selected peptide, with ExPASy ProtParam tooltip. */
+  private proteinFacts(p: ProteinProperties): HTMLElement | null {
     const rows: [string, Node | string][] = [];
     if (p.mass !== null) rows.push(["Mass", kilodaltons(p.mass)]);
     if (p.reduced !== null && p.mass !== null && (p.trp || p.tyr || p.cys)) {
@@ -529,13 +526,24 @@ export class Inspector {
         ["A280", both(`${a280(p.reduced)} at 1 mg/mL`, `${a280(p.cystines!)} with disulfides`)]
       );
     }
+    if (!rows.length) return null;
+    const head = this.facts(rows);
+    head.title = "Worked out as ExPASy ProtParam does: ε280 from Trp, Tyr and cystines (Pace et al. 1995).";
+    return head;
+  }
+
+  /**
+   * A protein's mass and extinction coefficient (`src/lib/proteinProperties.ts`), and the
+   * way to its dialog, which has the rest. Both coefficients show once it has a pair of
+   * Cys, as which applies depends on where the protein folds. A note about the numbers
+   * stays while the section is folded.
+   */
+  private proteinSection(p: ProteinProperties, details: HTMLButtonElement, compact = false): Node {
     const note = extinctionNote(p);
     const notes = [
       !compact && p.earlyStop !== null ? this.earlyStopWarning(p.earlyStop) : null,
       note && (!compact || !p.unknown) ? h("p", { class: p.unknown ? "sv-small sv-text-warn" : "sv-small sv-dim" }, note) : null
     ];
-    const head = this.facts(rows);
-    head.title = "Worked out as ExPASy ProtParam does: ε280 from Trp, Tyr and cystines (Pace et al. 1995).";
     return this.foldSection(
       "protein",
       "Protein",
@@ -545,7 +553,39 @@ export class Inspector {
         summary: compact && p.mass !== null ? kilodaltons(p.mass) : undefined,
         keep: compact ? [] : notes
       },
-      rows.length ? head : null,
+      this.proteinFacts(p),
+      ...notes
+    );
+  }
+
+  /** Mass, ε280 and A280 for a contiguous stretch of selected CDS codons. */
+  private codonProteinSection(c: ContiguousCodonProtein): Node {
+    const p = c.properties;
+    const span = c.startResidue === c.endResidue ? `residue ${fmt(c.startResidue)}` : `residues ${fmt(c.startResidue)}–${fmt(c.endResidue)}`;
+    const context = h("p", { class: "sv-small sv-dim" }, `${c.feature.name} · ${span}`);
+    const note = extinctionNote(p);
+    const stopNote = c.startsWithStop
+      ? h("p", { class: "sv-small sv-dim" }, c.sequence === "*" ? "Stop codon selected." : "Selection starts with a stop codon, so it has no peptide mass or ε280.")
+      : c.stopResidue !== null
+        ? h("p", { class: "sv-small sv-text-warn" }, `Calculated up to the stop at residue ${fmt(c.stopResidue)}.`)
+        : null;
+    const notes = [
+      stopNote,
+      note ? h("p", { class: p.unknown ? "sv-small sv-text-warn" : "sv-small sv-dim" }, note) : null
+    ];
+    const copy = c.chain.length > 0
+      ? h("button", { type: "button", class: "sv-link", onclick: () => this.actions.copy(c.chain, `${fmt(c.chain.length)} aa`) }, iconSvg("copy", 13), "Copy protein")
+      : null;
+    return this.foldSection(
+      "protein",
+      "Protein",
+      {
+        actions: [copy],
+        summary: p.mass !== null ? kilodaltons(p.mass) : undefined,
+        keep: notes
+      },
+      context,
+      this.proteinFacts(p),
       ...notes
     );
   }
@@ -1307,21 +1347,24 @@ export class Inspector {
     return this.button("Select CDS", () => store.selectRange({ start: f.start, end: f.end }, { kind: "feature", id: f.id }, "inspector"));
   }
 
-  private range(r: Range, owner?: string): Node[] {
+  private range(r: Range, owner?: string, codons?: CodonSelection): Node[] {
     const d = this.ctx.store.data;
     const n = d.sequence.length;
     const len = rangeLength(r, n);
     const bases = basesIn(d.sequence, r);
     const tm = selectionTmText(bases);
+    const codonInfo = selectedCodonProtein(d, codons);
     const rows: [string, Node | string][] = [
       ["Location", `${loc(r)}`],
-      ["Length", `${fmt(len)} bp`],
-      ["GC", `${gcPercent(bases).toFixed(1)}%`]
+      ["Length", `${fmt(len)} bp`]
     ];
+    if (codonInfo) rows.push(["Amino acids", `${fmt(codonInfo.aaCount)} aa`]);
+    rows.push(["GC", `${gcPercent(bases).toFixed(1)}%`]);
     if (tm !== null) rows.push(["Tm", tm]);
     const out: Node[] = [
       h("div", { class: "sv-insp-head" }, h("h2", { class: "sv-insp-heading" }, "Selection"), this.facts(rows), this.viewOther(r), this.selectCds(owner))
     ];
+    if (codonInfo?.contiguous) out.push(this.codonProteinSection(codonInfo.contiguous));
     const targets = proteinRegionTargets(d, r);
     if (targets.length) out.push(this.section(
       this.button("Add as region…", () => openProteinRegionFromSelection(this.ctx, r), { icon: "featureAdd", primary: true, wide: true }),
@@ -1354,12 +1397,21 @@ export class Inspector {
     return out;
   }
 
-  private multipleRanges(ranges: Range[], owner?: string): Node[] {
-    const bases = selectedBases(this.ctx.store.data.sequence, { range: null, ranges });
-    return [
-      h("div", { class: "sv-insp-head" }, h("h2", { class: "sv-insp-heading" }, "Selection"), this.facts([
-        ["Stretches", String(ranges.length)], ["Length", `${fmt(bases.length)} bp`], ["GC", `${gcPercent(bases).toFixed(1)}%`]
-      ]), this.selectCds(owner)),
+  private multipleRanges(ranges: Range[], owner?: string, codons?: CodonSelection): Node[] {
+    const d = this.ctx.store.data;
+    const bases = selectedBases(d.sequence, { range: null, ranges });
+    const codonInfo = selectedCodonProtein(d, codons);
+    const rows: [string, Node | string][] = [
+      ["Stretches", String(ranges.length)],
+      ["Length", `${fmt(bases.length)} bp`]
+    ];
+    if (codonInfo) rows.push(["Amino acids", `${fmt(codonInfo.aaCount)} aa`]);
+    rows.push(["GC", `${gcPercent(bases).toFixed(1)}%`]);
+    const out: Node[] = [
+      h("div", { class: "sv-insp-head" }, h("h2", { class: "sv-insp-heading" }, "Selection"), this.facts(rows), this.selectCds(owner))
+    ];
+    if (codonInfo?.contiguous) out.push(this.codonProteinSection(codonInfo.contiguous));
+    out.push(
       this.foldSection("locations", "Locations", {}, h("div", { class: "sv-code" }, ranges.map(loc).join(", "))),
       h("div", { class: "sv-insp-actions" },
         this.button("Copy", () => this.actions.copy(bases, `${fmt(bases.length)} bp`), { icon: "copy" }),
@@ -1370,7 +1422,8 @@ export class Inspector {
           store.apply(next.data, "Delete", { caret: next.caret });
         }, { icon: "trash", danger: true, wide: true })
       )
-    ];
+    );
+    return out;
   }
 
   // ---------- nothing selected ----------

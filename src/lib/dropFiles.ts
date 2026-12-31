@@ -11,6 +11,8 @@ import { CHECK_EXTENSION } from "./readCheck.ts";
 const UNAMBIGUOUS_TEXT_READ_EXTENSIONS = TEXT_READ_EXTENSIONS.filter(ext => ext !== "txt");
 
 const IUPAC_DNA = /^[ACGTUNRYKMSWBDHV]+$/i;
+/** TeselaGen's GenBank parser treats 10+ leading whitespace chars as a continuation line, never a keyword. */
+const genbankKeyword = (line: string) => (/^\s{10}/.test(line) ? "" : line.trim().split(/\s+/, 1)[0]);
 
 export type DropFileKind = "read" | "txt" | "check" | "other";
 export type TxtDropContent = "both" | "read" | "unsupported";
@@ -72,16 +74,18 @@ export function classifyTxtContent(bytes: Uint8Array): TxtDropContent {
 
   // GenBank (single or multi-record) stored with a `.txt` extension: validate every record.
   if (/^LOCUS\s+/.test(trimmed)) {
-    const lines = trimmed.split(/\r?\n/);
+    const lines = text.split(/\r?\n/);
     let i = 0;
     let records = 0;
     while (i < lines.length) {
       while (i < lines.length && !lines[i].trim()) i++;
       if (i >= lines.length) break;
       const locusLine = lines[i];
-      if (!/^\s*LOCUS\s+/.test(locusLine)) return "unsupported";
+      if (genbankKeyword(locusLine) !== "LOCUS") return "unsupported";
+      const tokens = locusLine.trim().split(/\s+/);
+      if (tokens.length < 2) return "unsupported";
       // Check only metadata fields after LOCUS <name> so DNA names like "p-PRT-1" stay valid.
-      const meta = locusLine.trim().split(/\s+/).slice(2);
+      const meta = tokens.slice(2);
       const isProteinLocus = meta.some((tok, idx) =>
         (tok.toLowerCase() === "aa" && idx > 0 && /^\d+$/.test(meta[idx - 1])) || tok === "PRT"
       );
@@ -92,17 +96,18 @@ export function classifyTxtContent(bytes: Uint8Array): TxtDropContent {
       let closed = false;
       while (i < lines.length) {
         const line = lines[i++];
-        if (/^\s*\/\/(?:\s|$)/.test(line)) {
+        const key = genbankKeyword(line);
+        if (key === "//") {
           closed = true;
           break;
         }
         if (!foundOrigin) {
-          if (/^\s*LOCUS(?:\s|$)/.test(line)) return "unsupported";
-          if (/^\s*ORIGIN(?:\s|$)/.test(line)) foundOrigin = true;
+          if (key === "LOCUS") return "unsupported";
+          if (key === "ORIGIN") foundOrigin = true;
           continue;
         }
         if (!line.trim()) continue;
-        // GenBank sequence lines under ORIGIN are indented; unindented lines are dropped by the parser.
+        // GenBank sequence lines under ORIGIN are indented; unindented lines switch parser state and are dropped.
         if (!/^\s/.test(line)) return "unsupported";
         const stripped = line.replace(/[\s0-9]/g, "");
         if (!stripped) continue;

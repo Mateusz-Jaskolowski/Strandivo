@@ -1,7 +1,8 @@
 // Copyright (C) 2026 Mateusz Jaskolowski and Strandivo contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { codingPositions } from "./genetics.ts";
+import { complementBase, dnaUpper } from "./dna.ts";
+import { codingPositions, isCoding, translateCodon } from "./genetics.ts";
 import { mergeRanges } from "./selection.ts";
 import type { Range, SeqData } from "./seqdata.ts";
 
@@ -55,4 +56,47 @@ export function codonRanges(data: SeqData, selection: CodonSelection): Range[] {
     for (const at of ps.slice((p.index - 1) * 3, p.index * 3)) ranges.push({ start: at, end: at });
   }
   return mergeRanges(ranges, data.sequence.length, data.circular);
+}
+
+/**
+ * Number of amino acids in the picked codons, excluding stop codons (`*`).
+ * Returns null when no valid codons are selected (ordinary base selections, whole-feature
+ * clicks, or picks whose feature was deleted or truncated out of range).
+ */
+export function selectedAminoAcidCount(data: SeqData, selection: CodonSelection | undefined, amberAsQ?: boolean): number | null {
+  if (!selection?.picks.length || !data.sequence.length) return null;
+  const cached = new Map<string, { positions: number[]; reverse: boolean } | null>();
+  const seen = new Set<string>();
+  let valid = 0;
+  let count = 0;
+  for (const p of selection.picks) {
+    if (!Number.isInteger(p.index) || p.index < 1) continue;
+    const key = `${p.feature}:${p.index}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    let info = cached.get(p.feature);
+    if (info === undefined) {
+      const f = data.features.find(f => f.id === p.feature);
+      info = f && isCoding(f) ? { positions: codingPositions(f, data.sequence.length), reverse: f.strand === -1 } : null;
+      cached.set(p.feature, info);
+    }
+    if (!info || p.index * 3 > info.positions.length) continue;
+    const start = (p.index - 1) * 3;
+    let triplet = "";
+    let inBounds = true;
+    for (let i = 0; i < 3; i++) {
+      const pos = info.positions[start + i];
+      if (pos < 0 || pos >= data.sequence.length) {
+        inBounds = false;
+        break;
+      }
+      const base = data.sequence[pos];
+      triplet += info.reverse ? complementBase(base) : base;
+    }
+    if (!inBounds) continue;
+    valid++;
+    const aa = amberAsQ === undefined ? translateCodon(triplet) : dnaUpper(triplet) === "TAG" ? (amberAsQ ? "Q" : "*") : translateCodon(triplet);
+    if (aa !== "*") count++;
+  }
+  return valid > 0 ? count : null;
 }

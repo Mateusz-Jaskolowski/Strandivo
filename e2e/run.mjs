@@ -280,6 +280,13 @@ const addTouching = `${doc} const lac = s.data.features.find(f => f.name === "la
   s.apply({ ...s.data, features: [...s.data.features, { id: "e2e-touch", name: "lac promoter", type: "promoter", start: lac.end + 1, end: lac.end + 31, strand: -1, notes: {}, raw: {} }] }, "Add feature");
   return lac.id;`;
 
+const statusParts = s => s.exec("return Array.from(document.querySelectorAll('.sv-status-left span')).map(x => x.textContent);");
+const hasAaNextToBp = (parts, bp, aa, { tm = false } = {}) => {
+  const i = parts.indexOf(`${bp} bp`);
+  return i >= 0 && parts[i + 1] === `${aa} aa` && parts.some(p => /^GC [\d.]+%$/.test(p)) && (!tm || parts.some(p => /^Tm /.test(p)));
+};
+const hasBpWithoutAa = parts => parts.some(p => /^[\d,]+ bp$/.test(p)) && !parts.some(p => /^[\d,]+ aa$/.test(p));
+
 /**
  * Exercise real clicks: a codon is plain DNA, while its name and double-click select the CDS.
  * A double-click on its amino acids opens nothing, as they are clicked to pick codons.
@@ -289,21 +296,27 @@ async function checkCodonClicks(s, root, label) {
     const el = document.querySelector(arguments[0] + ' .sv-codon');
     if (!el) return null;
     const f = s.data.features.find(f => f.id === el.dataset.id);
-    return { id: f.id, start: Number(el.dataset.codonStart), end: Number(el.dataset.codonEnd), featureStart: f.start, featureEnd: f.end, length: s.length };`, root);
+    return { id: f.id, start: Number(el.dataset.codonStart), end: Number(el.dataset.codonEnd), stop: el.title.startsWith("*"), featureStart: f.start, featureEnd: f.end, length: s.length };`, root);
   check(`${label}: amino acids have codon hit areas`, !!c);
   if (!c) return;
   const hit = `${root} .sv-codon[data-id="${c.id}"][data-codon-start="${c.start}"]`;
   const selected = () => s.exec(`${doc} return { range: s.selection.range, focus: s.selection.focus };`);
   await s.click(hit);
   const single = await selected();
+  const singleStatus = await statusParts(s);
   check(`${label}: one click selects the codon's three bases without selecting the feature`, single.range?.start === c.start && single.range?.end === c.end && !single.focus && (c.end - c.start + c.length) % c.length === 2, JSON.stringify(single));
+  check(`${label}: one click shows the amino-acid count next to bp in the status bar`, hasAaNextToBp(singleStatus, 3, c.stop ? 0 : 1), JSON.stringify(singleStatus));
   await s.doubleClick(hit);
   const double = { ...await selected(), dialog: await s.exec("return !!document.querySelector('.sv-dialog');") };
+  const doubleStatus = await statusParts(s);
   check(`${label}: a double-click selects the whole feature and opens nothing`, double.range?.start === c.featureStart && double.range?.end === c.featureEnd && double.focus?.id === c.id && !double.dialog, JSON.stringify(double));
+  check(`${label}: whole-feature double-click shows bp without aa`, hasBpWithoutAa(doubleStatus), JSON.stringify(doubleStatus));
   await s.click(hit);
   await s.click(`${root} [data-id="${c.id}"] .sv-feature-caption, ${root} .sv-feature-caption[data-id="${c.id}"]`);
   const caption = await selected();
+  const captionStatus = await statusParts(s);
   check(`${label}: clicking the feature name selects the whole feature`, caption.range?.start === c.featureStart && caption.range?.end === c.featureEnd && caption.focus?.id === c.id, JSON.stringify(caption));
+  check(`${label}: whole-feature caption click shows bp without aa`, hasBpWithoutAa(captionStatus), JSON.stringify(captionStatus));
 }
 
 async function checkCodonEdges(s) {
@@ -338,12 +351,13 @@ async function checkCodonGestures(s, root, label) {
     for (const el of els.filter(e => e.dataset.id === id)) {
       const row = el.closest('.sv-row, .sv-ctx-row');
       const group = groups.get(row) || [];
-      group.push({ id, index: Number(el.dataset.codonIndex) }); groups.set(row, group);
+      group.push({ id, index: Number(el.dataset.codonIndex), stop: el.title.startsWith("*") }); groups.set(row, group);
     }
     const group = [...groups.values()].find(g => g.length >= 5);
     return group?.sort((a, b) => a.index - b.index).slice(0, 5);`, root);
   check(`${label}: a row has enough residues to check gestures`, !!refs);
   if (!refs) return;
+  const aaFor = indices => indices.filter(i => !refs.find(r => r.index === i)?.stop).length;
   const hit = i => `${root} .sv-codon[data-id="${refs[i].id}"][data-codon-index="${refs[i].index}"]`;
   const state = () => s.exec(`${doc} return { picks: s.selection.codons?.picks.map(p => p.index).sort((a,b) => a-b), range: s.selection.range, ranges: s.selection.ranges, marked: document.querySelectorAll(arguments[0] + ' .sv-codon-selected').length };`, root);
   const drag = async (from, to) => {
@@ -354,19 +368,64 @@ async function checkCodonGestures(s, root, label) {
   for (const [from, to] of [[0, 4], [4, 0]]) {
     await drag(from, to);
     const selected = await state();
+    const dragStatus = await statusParts(s);
     check(`${label}: dragging ${from < to ? 'forward' : 'backward'} selects complete codons`, JSON.stringify(selected.picks) === JSON.stringify(refs.map(p => p.index)) && selected.marked === 5, JSON.stringify(selected));
+    check(`${label}: dragging ${from < to ? 'forward' : 'backward'} shows aa next to bp, GC and Tm`, hasAaNextToBp(dragStatus, 15, aaFor(refs.map(p => p.index)), { tm: true }), JSON.stringify(dragStatus));
   }
   await s.click(hit(0));
   await s.modifiedClick(hit(4), [CTRL]);
   const separate = await state();
+  const separateStatus = await statusParts(s);
   check(`${label}: Ctrl-click adds a separate codon without its neighbours`, separate.range === null && separate.ranges?.length === 2 && JSON.stringify(separate.picks) === JSON.stringify([refs[0].index, refs[4].index]), JSON.stringify(separate));
+  check(`${label}: separate codons show aa next to bp and GC`, separateStatus[0] === "2 stretches selected" && hasAaNextToBp(separateStatus, 6, aaFor([refs[0].index, refs[4].index])), JSON.stringify(separateStatus));
   await s.modifiedClick(hit(2), [CTRL, SHIFT]);
   const extended = await state();
+  const extendedStatus = await statusParts(s);
   check(`${label}: Ctrl-Shift-click fills from the last clicked codon and keeps other picks`, JSON.stringify(extended.picks) === JSON.stringify([refs[0].index, ...refs.slice(2).map(p => p.index)]), JSON.stringify(extended));
+  check(`${label}: extended separate codons update the status-bar aa count`, hasAaNextToBp(extendedStatus, 12, aaFor([refs[0].index, ...refs.slice(2).map(p => p.index)])), JSON.stringify(extendedStatus));
   await s.modifiedClick(hit(3), [CTRL]);
   const toggled = await state();
+  const toggledStatus = await statusParts(s);
   check(`${label}: Ctrl-click can remove a picked codon`, JSON.stringify(toggled.picks) === JSON.stringify([refs[0].index, refs[2].index, refs[4].index]), JSON.stringify(toggled));
+  check(`${label}: removing a picked codon updates the status-bar aa count`, toggledStatus[0] === "3 stretches selected" && hasAaNextToBp(toggledStatus, 9, aaFor([refs[0].index, refs[2].index, refs[4].index])), JSON.stringify(toggledStatus));
   await s.click(hit(0));
+}
+
+async function checkCodonStatus(s) {
+  await s.exec(`${doc} s.selectRange({ start: 100, end: 114 }, null, 'e2e');`);
+  const plain = await statusParts(s);
+  check("Ordinary DNA selection shows bp, GC and Tm without aa", hasBpWithoutAa(plain) && plain.includes("15 bp") && plain.some(p => /^GC [\d.]+%$/.test(p)) && plain.some(p => /^Tm /.test(p)), JSON.stringify(plain));
+  const tagPos = await s.exec(`${doc}
+    const pos = s.data.sequence.toUpperCase().indexOf('TAG');
+    if (pos < 0 || pos + 6 > s.length) return -1;
+    s.apply({ ...s.data, features: [...s.data.features, { id: 'e2e-amber', name: 'e2e-amber', type: 'CDS', start: pos, end: pos + 5, strand: 1, notes: {}, raw: {} }] }, 'Test amber codon');
+    s.select({ ranges: [{ start: pos, end: pos + 2 }], codons: { picks: [{ feature: 'e2e-amber', index: 1 }], anchor: { feature: 'e2e-amber', index: 1 } }, caret: pos + 3, anchor: pos }, 'e2e');
+    return pos;`);
+  check("Amber stop codon test site found", tagPos >= 0, String(tagPos));
+  if (tagPos < 0) return;
+  const stopOff = await statusParts(s);
+  check("A selected TAG stop codon shows 0 aa with amber suppression off", hasAaNextToBp(stopOff, 3, 0), JSON.stringify(stopOff));
+  try {
+    await s.exec("return window.__strandivo.saveSettings({ amberAsQ: true })");
+    const became1 = await s.waitFor("Array.from(document.querySelectorAll('.sv-status-left span')).map(x => x.textContent).includes('1 aa')", 5000);
+    const stopOn = await statusParts(s);
+    check("Turning amber suppression on updates a selected TAG codon to 1 aa", became1 && hasAaNextToBp(stopOn, 3, 1), JSON.stringify(stopOn));
+  } finally {
+    await s.exec("return window.__strandivo.saveSettings({ amberAsQ: false })");
+  }
+  const backTo0 = await s.waitFor("Array.from(document.querySelectorAll('.sv-status-left span')).map(x => x.textContent).includes('0 aa')", 5000);
+  const stopRestored = await statusParts(s);
+  check("Turning amber suppression off updates a selected TAG codon back to 0 aa", backTo0 && hasAaNextToBp(stopRestored, 3, 0), JSON.stringify(stopRestored));
+  await s.exec(`${doc} s.apply({ ...s.data, sequence: s.data.sequence.slice(0, arguments[0]) + 'AAA' + s.data.sequence.slice(arguments[0] + 3) }, 'Replace amber codon');`, tagPos);
+  const afterEdit = await statusParts(s);
+  check("A sequence edit clears the codon selection's aa count", hasBpWithoutAa(afterEdit), JSON.stringify(afterEdit));
+  await s.exec(`${doc} s.undo();`);
+  const afterUndo = await statusParts(s);
+  check("Undo restores the codon selection and its status-bar aa count", hasAaNextToBp(afterUndo, 3, 0), JSON.stringify(afterUndo));
+  await s.exec(`${doc} s.redo();`);
+  const afterRedo = await statusParts(s);
+  check("Redo clears the codon selection and its status-bar aa count again", hasBpWithoutAa(afterRedo), JSON.stringify(afterRedo));
+  await s.exec(`${doc} s.undo(); s.undo();`);
 }
 
 /** Collect timings on the visible Sequence tab. The second animation frame gives
@@ -740,6 +799,7 @@ async function main() {
     await s.shot("03-amino-acid-colours");
     await s.click("//button[contains(@class,'sv-chip')][normalize-space()='Colour amino acids']", "xpath");
     await checkCodonEdges(s);
+    await checkCodonStatus(s);
     const lacIdSeq = await s.exec(addTouching);
     await sleep(400);
     const seqTops = await s.exec(`const bar = document.querySelector('.sv-feature-bar[data-id="e2e-touch"]'); const lac = bar && bar.parentElement.querySelector('.sv-feature-bar[data-id="' + ${JSON.stringify(lacIdSeq)} + '"]'); return [lac?.style.top, bar?.style.top];`);
@@ -3349,6 +3409,175 @@ async function main() {
     await sleep(300);
     const barFollows = await s.exec("return document.querySelector('.sv-aln-bar').scrollLeft === document.querySelector('.sv-aln-scroll').scrollLeft");
     check("The alignment's scroll bar stays in view and is in step with the traces", bar.inPane && bar.fromBar === 0 && bar.width === 0 && barFollows, JSON.stringify({ ...bar, barFollows }));
+    // Protein regions in the alignment header: hidden when none exist, off by default when
+    // present, display-only (zero realignment or edits), independent of Translation, and
+    // remembered across reopening.
+    const readAlnState = () =>
+      s.exec(`
+        const aln = document.querySelector('.sv-aln');
+        const chip = Array.from(document.querySelectorAll('.sv-reads-aln .sv-chip')).find(b => b.textContent.trim() === 'Regions');
+        const head = document.querySelector('.sv-aln-head');
+        const body = document.querySelector('.sv-aln-body');
+        const labels = Array.from(document.querySelectorAll('.sv-aln-head-names .sv-aln-name')).map(e => e.textContent.trim());
+        const errors = Array.from(document.querySelectorAll('.ps-toast-error')).map(t => t.textContent);
+        return {
+          hasChip: !!chip,
+          pressed: chip?.getAttribute('aria-pressed') ?? null,
+          bars: Number(aln?.dataset.regionBars ?? -1),
+          lanes: Number(aln?.dataset.regionLanes ?? -1),
+          headHeight: Number(aln?.dataset.headHeight ?? -1),
+          columns: Number(aln?.dataset.columns ?? 0),
+          readCodons: Number(aln?.dataset.readCodons ?? 0),
+          labels,
+          pinned: !!head?.classList.contains('sv-aln-head-pinned'),
+          share: body && body.clientHeight ? head.offsetHeight / body.clientHeight : 0,
+          busy: !!document.querySelector('.sv-reads.sv-busy'),
+          savedRegions: JSON.parse(localStorage.getItem('strandivo.reads') || '{}').regions ?? null,
+          errors
+        };`);
+    const noRegionsAln = await readAlnState();
+    check(
+      "The Regions chip is hidden in the Reads alignment when the document has no protein regions",
+      !noRegionsAln.hasChip && noRegionsAln.bars === 0 && noRegionsAln.lanes === 0 && !noRegionsAln.labels.includes("Regions"),
+      JSON.stringify(noRegionsAln)
+    );
+    await s.exec(`${doc}
+      const f = s.data.features.find(x => x.name === 'AmpR');
+      const r1 = 'Domain|Domain|10-120|:10-120||' + encodeURIComponent(JSON.stringify({ id: 'e2e-reads-r1', color: '#4F8FBA' }));
+      const r2 = 'Motif|Motif|30-60|:30-60||' + encodeURIComponent(JSON.stringify({ id: 'e2e-reads-r2', parentId: 'e2e-reads-r1', color: '#D99049' }));
+      s.apply({ ...s.data, features: s.data.features.map(x => x.id === f.id ? { ...x, notes: { ...x.notes, strandivo_regions: [r1, r2] } } : x) }, 'Add protein regions for Reads check');`);
+    await s.waitFor("!document.querySelector('.sv-reads.sv-busy') && Number(document.querySelector('.sv-aln')?.dataset.columns) > 2600", 15000);
+    await sleep(300);
+    const regOff = await readAlnState();
+    check(
+      "With protein regions, the Regions chip is shown and off by default",
+      regOff.hasChip && regOff.pressed === "false" && regOff.bars === 0 && regOff.lanes === 0 && !regOff.labels.includes("Regions") && regOff.headHeight === noRegionsAln.headHeight,
+      JSON.stringify(regOff)
+    );
+    await s.exec("window.__e2eRegBefore = { data: window.__strandivo.store.data, dirty: window.__strandivo.isDirty() };");
+    await s.click("//*[contains(@class,'sv-reads-aln')]//button[normalize-space(.)='Regions']", "xpath");
+    await sleep(300);
+    const regOn = await readAlnState();
+    const regUntouched = await s.exec("return window.__strandivo.store.data === window.__e2eRegBefore.data && window.__strandivo.isDirty() === window.__e2eRegBefore.dirty;");
+    check(
+      "Toggling Regions on shows region lanes in the header without realigning or editing the document",
+      regOn.pressed === "true" && regOn.bars === 2 && regOn.lanes === 2 && regOn.headHeight === regOff.headHeight + 40 &&
+        regOn.labels.includes("Regions") && !regOn.busy && regOn.savedRegions === true && regUntouched && !regOn.errors.length,
+      JSON.stringify({ regOn, regUntouched, expectedHead: regOff.headHeight + 40 })
+    );
+    await s.click("//*[contains(@class,'sv-reads-aln')]//button[normalize-space(.)='Translation']", "xpath");
+    const transOnReady = await s.waitFor("Number(document.querySelector('.sv-aln')?.dataset.readCodons) > 0", 5000);
+    const regWithTrans = await readAlnState();
+    await s.click("//*[contains(@class,'sv-reads-aln')]//button[normalize-space(.)='Translation']", "xpath");
+    const transOffReady = await s.waitFor("Number(document.querySelector('.sv-aln')?.dataset.readCodons) === 0", 5000);
+    const regAfterTrans = await readAlnState();
+    await s.click("//*[contains(@class,'sv-reads-aln')]//button[normalize-space(.)='Quality']", "xpath");
+    await sleep(200);
+    const regAfterQualOff = await readAlnState();
+    await s.click("//*[contains(@class,'sv-reads-aln')]//button[normalize-space(.)='Quality']", "xpath");
+    await sleep(200);
+    check(
+      "Regions stays independent when Translation and Quality are toggled on and off",
+      transOnReady && transOffReady &&
+        regWithTrans.pressed === "true" && regWithTrans.bars === 2 && regWithTrans.lanes === 2 && regWithTrans.headHeight === regOn.headHeight &&
+        regAfterTrans.pressed === "true" && regAfterTrans.bars === 2 && regAfterTrans.lanes === 2 && regAfterTrans.headHeight === regOn.headHeight &&
+        regAfterQualOff.pressed === "true" && regAfterQualOff.bars === 2 && regAfterQualOff.lanes === 2 && regAfterQualOff.headHeight === regOn.headHeight,
+      JSON.stringify({ transOnReady, transOffReady, regWithTrans, regAfterTrans, regAfterQualOff })
+    );
+    await s.exec(`
+      const scroller = document.querySelector('.sv-aln-scroll');
+      const body = document.querySelector('.sv-aln-body');
+      window.__e2eRegScroll0 = scroller.scrollLeft;
+      scroller.scrollLeft = window.__e2eRegScroll0 + 240;
+      body.scrollTop = body.scrollHeight;
+    `);
+    await sleep(150);
+    const regScrolled = await s.exec(`
+      const scroller = document.querySelector('.sv-aln-scroll');
+      const body = document.querySelector('.sv-aln-body');
+      const movedX = scroller.scrollLeft > window.__e2eRegScroll0;
+      scroller.scrollLeft = window.__e2eRegScroll0;
+      body.scrollTop = 0;
+      const split = document.querySelector('.sv-aln-split');
+      const names = document.querySelector('.sv-aln-head-names');
+      const w0 = Math.round(names.getBoundingClientRect().width);
+      split.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      const w1 = Math.round(names.getBoundingClientRect().width);
+      split.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+      const w2 = Math.round(names.getBoundingClientRect().width);
+      const aln = document.querySelector('.sv-aln');
+      const errors = Array.from(document.querySelectorAll('.ps-toast-error')).map(t => t.textContent);
+      return { movedX, w0, w1, w2, bars: Number(aln.dataset.regionBars), lanes: Number(aln.dataset.regionLanes), headHeight: Number(aln.dataset.headHeight), errors };`);
+    await s.click("//*[contains(@class,'sv-reads-cov')]//button[starts-with(normalize-space(.),'Differences')]", "xpath");
+    await sleep(250);
+    if (!(await s.exec("return document.querySelector('.sv-reads-aln').hidden"))) await s.click("button[aria-label='Close alignment']");
+    const regAlnClosed = await s.exec("return document.querySelector('.sv-reads-aln').hidden");
+    await s.click(".sv-reads-diffs tbody td");
+    await sleep(300);
+    const regAlnReopened = await readAlnState();
+    await s.exec("const d = document.querySelector('.sv-reads-divider'); for (let i = 0; i < 40; i++) d.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));");
+    const unpinnedOver40 = await s.waitFor("!document.querySelector('.sv-aln-head').classList.contains('sv-aln-head-pinned')", 3000);
+    await s.exec("const d = document.querySelector('.sv-reads-divider'); for (let i = 0; i < 40; i++) d.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));");
+    const repinnedUnder40 = await s.waitFor("document.querySelector('.sv-aln-head').classList.contains('sv-aln-head-pinned')", 3000);
+    const pinErrors = await s.exec("return Array.from(document.querySelectorAll('.ps-toast-error')).map(t => t.textContent)");
+    await s.click("//*[contains(@class,'sv-reads-cov')]//button[normalize-space(.)='Coverage']", "xpath");
+    await sleep(300);
+    await s.exec("window.__strandivo.saveSettings({ appearance: 'dark' })");
+    const regDarkReady = await s.waitFor("document.documentElement.dataset.theme === 'dark'", 5000);
+    await sleep(200);
+    const regDark = await readAlnState();
+    await s.exec("window.__strandivo.saveSettings({ appearance: 'light' })");
+    await s.waitFor("document.documentElement.dataset.theme === 'light'", 5000);
+    await sleep(200);
+    check(
+      "Regions survive scrolling, resizing across the pinning threshold, reopening from a table and theme changes",
+      regScrolled.movedX && regScrolled.w1 > regScrolled.w0 && regScrolled.w2 === regScrolled.w0 && regScrolled.bars === 2 && regScrolled.lanes === 2 &&
+        regScrolled.headHeight === regOn.headHeight && !regScrolled.errors.length &&
+        regAlnClosed && regAlnReopened.pressed === "true" && regAlnReopened.bars === 2 && regAlnReopened.headHeight === regOn.headHeight &&
+        unpinnedOver40 && repinnedUnder40 && !pinErrors.length &&
+        regDarkReady && regDark.pressed === "true" && regDark.bars === 2 && regDark.lanes === 2 && regDark.headHeight === regOn.headHeight && !regDark.errors.length,
+      JSON.stringify({ regScrolled, regAlnClosed, regAlnReopened, unpinnedOver40, repinnedUnder40, pinErrors, regDark })
+    );
+    // Reopen the file to verify the Regions preference is remembered, preserved when a
+    // file has no regions, and cleanly restores headHeight when turned back off.
+    await s.execAsync("const done = arguments[arguments.length - 1]; window.__strandivo.saveAs(arguments[0]).then(() => done('ok'), e => done(String(e)));", savedPath);
+    await s.exec("window.__strandivo.closeTab()");
+    await s.waitFor("window.__strandivo.tabs().length === 0", 5000);
+    await s.exec(`window.__strandivo.open([${JSON.stringify(savedPath)}])`);
+    await s.waitFor("window.__strandivo.tabs().length === 1 && window.__strandivo.store", 15000);
+    await s.exec("window.__strandivo.setView('reads')");
+    await s.waitFor("document.querySelectorAll('.sv-read-card').length === 3 && !document.querySelector('.sv-reads.sv-busy') && Number(document.querySelector('.sv-aln')?.dataset.columns) > 2600", 30000);
+    await sleep(300);
+    const regReopened = await readAlnState();
+    await s.exec(`${doc}
+      const f = s.data.features.find(x => x.name === 'AmpR');
+      const { strandivo_regions: _, ...rest } = f.notes;
+      s.apply({ ...s.data, features: s.data.features.map(x => x.id === f.id ? { ...x, notes: rest } : x) }, 'Remove temporary protein regions');`);
+    await s.waitFor("!document.querySelector('.sv-reads.sv-busy') && Number(document.querySelector('.sv-aln')?.dataset.columns) > 2600", 15000);
+    await sleep(200);
+    const regPreserved = await readAlnState();
+    await s.exec(`${doc} s.undo();`);
+    await s.waitFor("!document.querySelector('.sv-reads.sv-busy') && Number(document.querySelector('.sv-aln')?.dataset.columns) > 2600", 15000);
+    await sleep(200);
+    const regBack = await readAlnState();
+    await s.click("//*[contains(@class,'sv-reads-aln')]//button[normalize-space(.)='Regions']", "xpath");
+    await sleep(300);
+    const regRestored = await readAlnState();
+    check(
+      "The Regions preference is remembered on reopen, kept while hidden, and restores header height when turned off",
+      regReopened.hasChip && regReopened.pressed === "true" && regReopened.bars === 2 && regReopened.lanes === 2 && regReopened.headHeight === regOn.headHeight &&
+        !regPreserved.hasChip && regPreserved.bars === 0 && regPreserved.headHeight === regOff.headHeight && regPreserved.savedRegions === true &&
+        regBack.hasChip && regBack.pressed === "true" && regBack.bars === 2 &&
+        regRestored.pressed === "false" && regRestored.bars === 0 && regRestored.lanes === 0 && regRestored.headHeight === regOff.headHeight && !regRestored.labels.includes("Regions") && regRestored.savedRegions === false,
+      JSON.stringify({ regReopened, regPreserved, regBack, regRestored })
+    );
+    await s.exec(`${doc}
+      const f = s.data.features.find(x => x.name === 'AmpR');
+      const { strandivo_regions: _, ...rest } = f.notes;
+      s.apply({ ...s.data, features: s.data.features.map(x => x.id === f.id ? { ...x, notes: rest } : x) }, 'Restore AmpR without temporary regions');`);
+    await s.waitFor("!document.querySelector('.sv-reads.sv-busy') && Number(document.querySelector('.sv-aln')?.dataset.columns) > 2600", 15000);
+    await s.execAsync("const done = arguments[arguments.length - 1]; window.__strandivo.saveAs(arguments[0]).then(() => done('ok'), e => done(String(e)));", savedPath);
+    await sleep(400);
     // The toolbar's panel buttons hide the Reads tab's own list and inspector, which give
     // the alignment their room, and leave the map's outline as it was.
     const readsPanels = () =>
@@ -3958,6 +4187,250 @@ async function main() {
         await s.exec("window.__strandivo.closeTab()");
         await s.waitFor("!window.__strandivo.tabs().includes('gap-reference.fasta')", 5000);
       }
+    }
+
+    // --- dropped .txt files: choice dialog, cancellation, mixed drops and regressions ---
+    {
+      const dropDir = mkdtempSync(path.join(tmpdir(), "strandivo-drop-txt-"));
+      const parentGb = path.join(dropDir, "drop-parent.gb");
+      const extraGb = path.join(dropDir, "drop-extra.gb");
+      const insertTxt = path.join(dropDir, "insert.txt");
+      const secondTxt = path.join(dropDir, "second.TXT");
+      const plainSeq = path.join(dropDir, "plain.seq");
+      const wholeFastq = path.join(dropDir, "whole.fastq");
+      const traceAb1 = path.join(dropDir, "trace.ab1");
+      const multiTxt = path.join(dropDir, "multi-reads.txt");
+      const proseTxt = path.join(dropDir, "lab-notes.txt");
+      const parentCheck = path.join(dropDir, "drop-parent.svcheck");
+      copyFileSync(data("e2e", "pUC19-annotated.gb"), parentGb);
+      copyFileSync(data("sanger", "pUC19.gb"), extraGb);
+      copyFileSync(data("e2e", "bla-check.fasta"), insertTxt);
+      copyFileSync(data("e2e", "c7_bla-F.fasta"), secondTxt);
+      copyFileSync(data("e2e", "c7_bla-R.fasta"), plainSeq);
+      copyFileSync(data("e2e", "pUC19-whole.fastq"), wholeFastq);
+      copyFileSync(data("sanger", "sage-sample.ab1"), traceAb1);
+      copyFileSync(data("e2e", "plate-bla.fasta"), multiTxt);
+      writeFileSync(proseTxt, "Hello world, these are lab notes about clone 5.\n");
+      writeFileSync(parentCheck, JSON.stringify({ strandivo: "read check", version: 1, reference: "drop-parent.gb", reads: [{ path: "insert.txt", clone: null }] }));
+
+      const startDrop = paths => s.exec(
+        "window.__e2eDropDone = false; window.__e2eDropErr = null; window.__strandivo.dropPaths(arguments[0]).then(() => { window.__e2eDropDone = true; }, e => { window.__e2eDropErr = String(e); window.__e2eDropDone = true; });",
+        paths
+      );
+      const dropDone = () => s.waitFor("window.__e2eDropDone === true", 30000);
+      const closeNamed = async name => {
+        const idx = await s.exec("return window.__strandivo.tabs().indexOf(arguments[0])", name);
+        if (idx >= 0) {
+          await s.exec("window.__strandivo.showTab(arguments[0]); window.__strandivo.closeTab();", idx);
+          await s.waitFor("!window.__strandivo.tabs().includes(arguments[0])", 5000, name);
+        }
+      };
+
+      // Dropping a .txt on Home opens it as a sequence with no dialog.
+      await s.exec("window.__strandivo.showHome()");
+      await startDrop([insertTxt]);
+      check(
+        "Dropping a .txt file on Home opens it as a sequence without asking",
+        (await dropDone()) &&
+          (await s.waitFor("window.__strandivo.tabs().includes('insert.txt') && window.__strandivo.store?.data.sequence.length > 0", 15000)) &&
+          !(await s.exec("return !!document.querySelector('.sv-dialog') || !!window.__e2eDropErr"))
+      );
+      await closeNamed("insert.txt");
+
+      // Open a fresh parent plasmid with no reads.
+      await s.exec("window.__strandivo.open([arguments[0]])", parentGb);
+      const parentOpened = await s.waitFor("window.__strandivo.tabs()[window.__strandivo.activeTab()] === 'drop-parent.gb' && window.__strandivo.store", 20000);
+      if (parentOpened) {
+        const readsCount = n => `document.querySelectorAll('.sv-read-card').length === ${n} && !document.querySelector('.sv-reads.sv-busy')`;
+        const tabsBefore = await s.exec("return window.__strandivo.tabs()");
+
+        // Single .txt -> Cancel leaves tabs, view and reads unchanged.
+        await startDrop([insertTxt]);
+        const askedSingle = await s.waitFor("/insert\\.txt/.test(document.querySelector('.sv-dialog-title')?.textContent || '')", 5000);
+        check("Dropping a .txt file onto an open sequence asks how to open it", askedSingle);
+        if (askedSingle) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Cancel']", "xpath");
+          await s.waitFor("!document.querySelector('.sv-dialog')", 5000);
+          await dropDone();
+          const afterCancel = await s.exec("return { tabs: window.__strandivo.tabs(), view: document.querySelector('.sv-tab-active')?.dataset.tab, badge: document.querySelector('button[data-tab=reads] .sv-badge')?.hidden, err: window.__e2eDropErr }");
+          check(
+            "Cancelling a dropped .txt leaves tabs, view and reads unchanged",
+            JSON.stringify(afterCancel.tabs) === JSON.stringify(tabsBefore) && afterCancel.view === "map" && afterCancel.badge === true && !afterCancel.err,
+            JSON.stringify(afterCancel)
+          );
+        }
+
+        // Escape, close button and tab switching settle the choice dialog as cancel with no side effects.
+        await startDrop([insertTxt]);
+        if (await s.waitFor("!!document.querySelector('.sv-dialog')", 5000)) {
+          await s.click(".sv-dialog-close");
+          await s.waitFor("!document.querySelector('.sv-dialog')", 5000);
+          await dropDone();
+          const afterClose = await s.exec("return { tabs: window.__strandivo.tabs(), badge: document.querySelector('button[data-tab=reads] .sv-badge')?.hidden }");
+          check(
+            "Closing the .txt choice dialog with the close button cancels without side effects",
+            JSON.stringify(afterClose.tabs) === JSON.stringify(tabsBefore) && afterClose.badge === true,
+            JSON.stringify(afterClose)
+          );
+        } else check("Closing the .txt choice dialog with the close button cancels without side effects", false, "dialog did not open");
+
+        await startDrop([insertTxt]);
+        if (await s.waitFor("!!document.querySelector('.sv-dialog')", 5000)) {
+          await s.exec("window.__strandivo.showHome()");
+          await s.waitFor("!document.querySelector('.sv-dialog')", 5000);
+          await dropDone();
+          await s.exec("window.__strandivo.showTab(window.__strandivo.tabs().indexOf('drop-parent.gb'))");
+          const afterSwitch = await s.exec("return { tabs: window.__strandivo.tabs(), badge: document.querySelector('button[data-tab=reads] .sv-badge')?.hidden }");
+          check(
+            "Switching away while the .txt choice dialog is open cancels without side effects",
+            JSON.stringify(afterSwitch.tabs) === JSON.stringify(tabsBefore) && afterSwitch.badge === true,
+            JSON.stringify(afterSwitch)
+          );
+        } else check("Switching away while the .txt choice dialog is open cancels without side effects", false, "dialog did not open");
+
+        // Unsupported prose .txt reports an error without adding a read or opening a tab.
+        await startDrop([proseTxt]);
+        await dropDone();
+        const proseRejected = await s.waitFor("Array.from(document.querySelectorAll('.ps-toast')).some(t => /lab-notes\\.txt/.test(t.textContent || ''))", 5000);
+        const afterProse = await s.exec("return { tabs: window.__strandivo.tabs(), badge: document.querySelector('button[data-tab=reads] .sv-badge')?.hidden, dialog: !!document.querySelector('.sv-dialog') }");
+        check(
+          "Unsupported prose .txt reports an error instead of creating a read",
+          proseRejected && !afterProse.dialog && afterProse.badge === true && JSON.stringify(afterProse.tabs) === JSON.stringify(tabsBefore),
+          JSON.stringify({ proseRejected, afterProse })
+        );
+
+        // Single .txt -> Open as sequence.
+        await startDrop([insertTxt]);
+        if (await s.waitFor("!!document.querySelector('.sv-dialog')", 5000)) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Open as sequence']", "xpath");
+          await dropDone();
+          check(
+            "Choosing Open as sequence opens the dropped .txt in a new tab",
+            await s.waitFor("window.__strandivo.tabs().includes('insert.txt') && window.__strandivo.store?.data.sequence.length > 0", 15000)
+          );
+          await closeNamed("insert.txt");
+          await s.exec("window.__strandivo.showTab(window.__strandivo.tabs().indexOf('drop-parent.gb'))");
+        } else check("Choosing Open as sequence opens the dropped .txt in a new tab", false, "dialog did not open");
+
+        // Multiple .txt files in one drop -> one dialog and preserved tab order.
+        await startDrop([insertTxt, secondTxt]);
+        const askedTwo = await s.waitFor("/2 \\.txt files/.test(document.querySelector('.sv-dialog-title')?.textContent || '')", 5000);
+        if (askedTwo) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Open as sequence']", "xpath");
+          await dropDone();
+          const tabsAfterTwo = await s.waitFor("window.__strandivo.tabs().includes('insert.txt') && window.__strandivo.tabs().includes('second.TXT')", 15000)
+            ? await s.exec("return window.__strandivo.tabs()")
+            : [];
+          check(
+            "Multiple .txt files open one dialog and preserve tab order",
+            tabsAfterTwo.indexOf("insert.txt") >= 0 && tabsAfterTwo.indexOf("insert.txt") < tabsAfterTwo.indexOf("second.TXT"),
+            JSON.stringify(tabsAfterTwo)
+          );
+          await closeNamed("second.TXT");
+          await closeNamed("insert.txt");
+          await s.exec("window.__strandivo.showTab(window.__strandivo.tabs().indexOf('drop-parent.gb'))");
+        } else check("Multiple .txt files open one dialog and preserve tab order", false, "dialog did not open");
+
+        // Multi-record FASTA .txt -> Open as sequence shows first-record notice; Add as reads loads all records.
+        await startDrop([multiTxt]);
+        if (await s.waitFor("/multi-reads\\.txt/.test(document.querySelector('.sv-dialog-title')?.textContent || '')", 5000)) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Open as sequence']", "xpath");
+          await dropDone();
+          const openedMulti = await s.waitFor("window.__strandivo.tabs().includes('multi-reads.txt') && window.__strandivo.store?.data.sequence.length > 0", 15000);
+          const noticedFirst = await s.waitFor("Array.from(document.querySelectorAll('.ps-toast')).some(t => /showing the first/i.test(t.textContent || ''))", 5000);
+          check("Multi-record FASTA .txt opened as sequence keeps the first-record notice", openedMulti && noticedFirst, JSON.stringify({ openedMulti, noticedFirst }));
+          await closeNamed("multi-reads.txt");
+          await s.exec("window.__strandivo.showTab(window.__strandivo.tabs().indexOf('drop-parent.gb'))");
+        } else check("Multi-record FASTA .txt opened as sequence keeps the first-record notice", false, "dialog did not open");
+
+        // Single .txt -> Add as reads.
+        await startDrop([insertTxt]);
+        if (await s.waitFor("!!document.querySelector('.sv-dialog')", 5000)) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Add as reads']", "xpath");
+          await dropDone();
+          check(
+            "Choosing Add as reads aligns the dropped .txt without opening a tab",
+            (await s.waitFor(readsCount(1), 20000)) && !(await s.exec("return window.__strandivo.tabs().includes('insert.txt')"))
+          );
+        } else check("Choosing Add as reads aligns the dropped .txt without opening a tab", false, "dialog did not open");
+
+        // Regression: .seq and .fastq still go straight to Reads with no dialog.
+        await s.exec("window.__strandivo.setView('map')");
+        await startDrop([plainSeq, wholeFastq]);
+        await dropDone();
+        check(
+          "Dropped .seq and .fastq files still go straight to Reads without prompting",
+          (await s.waitFor(readsCount(3), 25000)) && !(await s.exec("return !!document.querySelector('.sv-dialog') || !!window.__e2eDropErr"))
+        );
+
+        // Mixed drop (.gb + .TXT + .ab1) -> Cancel aborts the whole drop.
+        await s.exec("window.__strandivo.setView('map')");
+        const tabsBeforeMix = await s.exec("return window.__strandivo.tabs()");
+        await startDrop([extraGb, secondTxt, traceAb1]);
+        const askedMix = await s.waitFor("/second\\.TXT/.test(document.querySelector('.sv-dialog-title')?.textContent || '')", 5000);
+        if (askedMix) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Cancel']", "xpath");
+          await s.waitFor("!document.querySelector('.sv-dialog')", 5000);
+          await dropDone();
+          const mixCancel = await s.exec("return { tabs: window.__strandivo.tabs(), view: document.querySelector('.sv-tab-active')?.dataset.tab, reads: document.querySelector('button[data-tab=reads] .sv-badge')?.textContent }");
+          check(
+            "Cancelling a mixed drop aborts the entire drop without opening tabs or adding reads",
+            JSON.stringify(mixCancel.tabs) === JSON.stringify(tabsBeforeMix) && mixCancel.view === "map" && mixCancel.reads === "3",
+            JSON.stringify(mixCancel)
+          );
+        } else check("Cancelling a mixed drop aborts the entire drop without opening tabs or adding reads", false, "dialog did not open");
+
+        // Mixed drop (.gb + .TXT + .ab1) -> Open as sequence adds .ab1 and opens both sequence files.
+        await startDrop([extraGb, secondTxt, traceAb1]);
+        if (await s.waitFor("!!document.querySelector('.sv-dialog')", 5000)) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Open as sequence']", "xpath");
+          await dropDone();
+          const openedBoth = await s.waitFor("window.__strandivo.tabs().includes('drop-extra.gb') && window.__strandivo.tabs().includes('second.TXT')", 15000);
+          await closeNamed("second.TXT");
+          await closeNamed("drop-extra.gb");
+          await s.exec("window.__strandivo.showTab(window.__strandivo.tabs().indexOf('drop-parent.gb'))");
+          check(
+            "Mixed drop with Open as sequence opens the .gb and .txt tabs and adds the .ab1 read",
+            openedBoth && (await s.waitFor(readsCount(4), 20000))
+          );
+        } else check("Mixed drop with Open as sequence opens the .gb and .txt tabs and adds the .ab1 read", false, "dialog did not open");
+
+        // Mixed drop (.gb + .TXT + .ab1) -> Add as reads adds both .TXT and .ab1 and opens .gb.
+        await startDrop([extraGb, secondTxt, traceAb1]);
+        if (await s.waitFor("!!document.querySelector('.sv-dialog')", 5000)) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Add as reads']", "xpath");
+          await dropDone();
+          const openedExtraOnly = (await s.waitFor("window.__strandivo.tabs().includes('drop-extra.gb')", 15000)) &&
+            !(await s.exec("return window.__strandivo.tabs().includes('second.TXT')"));
+          await closeNamed("drop-extra.gb");
+          await s.exec("window.__strandivo.showTab(window.__strandivo.tabs().indexOf('drop-parent.gb'))");
+          check(
+            "Mixed drop with Add as reads adds the .txt and .ab1 reads and opens the .gb tab",
+            openedExtraOnly && (await s.waitFor(readsCount(6), 20000))
+          );
+        } else check("Mixed drop with Add as reads adds the .txt and .ab1 reads and opens the .gb tab", false, "dialog did not open");
+
+        // Mixed drop with .svcheck targeting this document + dropped read keeps both check and dropped reads.
+        await startDrop([parentCheck, traceAb1]);
+        await dropDone();
+        check(
+          "Mixed drop with a matching .svcheck and a read keeps both the check's reads and the dropped read",
+          await s.waitFor(readsCount(2), 25000)
+        );
+
+        // Multi-record FASTA .txt -> Add as reads loads all 6 records.
+        await startDrop([multiTxt]);
+        if (await s.waitFor("/multi-reads\\.txt/.test(document.querySelector('.sv-dialog-title')?.textContent || '')", 5000)) {
+          await s.click("//*[contains(@class,'sv-dialog-foot')]//button[normalize-space()='Add as reads']", "xpath");
+          await dropDone();
+          check(
+            "Multi-record FASTA .txt added as reads loads all records without opening a tab",
+            (await s.waitFor(readsCount(8), 30000)) && !(await s.exec("return window.__strandivo.tabs().includes('multi-reads.txt')"))
+          );
+        } else check("Multi-record FASTA .txt added as reads loads all records without opening a tab", false, "dialog did not open");
+
+        await closeNamed("drop-parent.gb");
+      } else check("Parent sequence opens for dropped .txt checks", false);
     }
 
     // --- updates: a made-up version through the hook, so CI never asks the update server ---

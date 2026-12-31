@@ -14,6 +14,7 @@ import { choose } from "./ui/modal.ts";
 import { iconSvg, type IconName } from "./ui/icons.ts";
 import {
   closeWindow,
+  droppedPaths,
   isDesktop,
   keepStorage,
   onCloseRequested,
@@ -30,10 +31,11 @@ import {
   showOpenDialog,
   showWindowsInPage,
   trapWebCore,
+  type DroppedFile,
   type PageSection,
   type PageWindow
 } from "./platform.ts";
-import { shownPath } from "./webFiles.ts";
+import { shownPath, uploadedCount } from "./webFiles.ts";
 import { browserShortcut, shortcutHint } from "./lib/shortcuts.ts";
 import { appMenuButton } from "./views/appMenu.ts";
 import { basename, extension, SEQUENCE_EXTENSIONS, TEXT_READ_EXTENSIONS, TRACE_EXTENSIONS } from "./lib/files.ts";
@@ -299,6 +301,36 @@ export function mountMain(root: HTMLElement, initial: (string | null)[]) {
     return matched;
   }
 
+  /**
+   * Runs any `.svcheck` files in a mixed drop that target `t` before dropped reads are
+   * added, returning the check paths handled here so `open` doesn't open them twice.
+   */
+  async function openCurrentChecks(t: Tab, checkPaths: string[]): Promise<string[]> {
+    const handled: string[] = [];
+    const tabPath = t.doc ? t.doc.path : t.path;
+    if (!tabPath || !t.doc?.openCheck) return handled;
+    for (const checkPath of checkPaths) {
+      let check: ReadCheck;
+      try {
+        check = parseCheckFile(new TextDecoder().decode(await readFile(checkPath)), checkPath);
+      } catch {
+        continue;
+      }
+      if (!tabs.includes(t) || !t.doc?.openCheck) break;
+      let targetCheck: ReadCheck | null = null;
+      if (samePath(tabPath, check.reference)) {
+        targetCheck = check;
+      } else if (!isDesktop && basename(tabPath) === basename(check.reference)) {
+        const readable = await readFile(check.reference).then(() => true, () => false);
+        if (!readable) targetCheck = { ...check, reference: tabPath };
+      }
+      if (!targetCheck) continue;
+      handled.push(checkPath);
+      await t.doc.openCheck(targetCheck);
+    }
+    return handled;
+  }
+
   /** Opens a sequence made in the app in a new tab, unsaved. */
   function openNew(data: SeqData) {
     const t = newTab(null, data);
@@ -314,7 +346,18 @@ export function mountMain(root: HTMLElement, initial: (string | null)[]) {
   async function load(t: Tab) {
     let doc: DocTab;
     try {
-      doc = await openDocument(t.path, { open, openNew, sequences: () => sequences(t), changed: () => refreshTab(t) }, t.data, t.check);
+      doc = await openDocument(
+        t.path,
+        {
+          open: paths => open(paths, "drop"),
+          openNew,
+          sequences: () => sequences(t),
+          changed: () => refreshTab(t),
+          openCurrentChecks: paths => openCurrentChecks(t, paths)
+        },
+        t.data,
+        t.check
+      );
     } catch (e) {
       toast(`Couldn't open ${t.path ? basename(t.path) : "a new sequence"}: ${e instanceof Error ? e.message : e}`, "error", 6000);
       removeTab(t);
@@ -483,13 +526,35 @@ export function mountMain(root: HTMLElement, initial: (string | null)[]) {
   }
   void onMenu(runMenu);
 
+  async function handleDrop(pending: Promise<DroppedFile[]>) {
+    // Capture the drop recipient synchronously at drop time so switching tabs while
+    // browser handles resolve never redirects the drop.
+    const targetTab = active;
+    const targetDoc = targetTab?.doc ?? null;
+    const files = await pending;
+    if (!files.length) return;
+    if (targetTab) {
+      if (!tabs.includes(targetTab) || active !== targetTab) return;
+      if (targetDoc?.sequence) {
+        await targetDoc.drop(files);
+        return;
+      }
+      // Loading or error tab: no sequence to align reads against, so open as tabs.
+    } else if (active !== null) {
+      return;
+    }
+    const committed = (await Promise.all(files.map(f => f.commit()))).filter((p): p is string => !!p);
+    if (committed.length) open(committed, "drop");
+  }
+
   void onFileDrop(
-    paths => {
-      if (active?.doc) void active.doc.drop(paths);
-      else open(paths, "drop");
+    files => {
+      void handleDrop(files);
     },
     state => {
-      dropText.textContent = active?.doc ? "Drop .ab1 files to check them against this sequence · other files open in new tabs" : "Drop files to open them";
+      dropText.textContent = active?.doc?.sequence
+        ? "Drop reads to check them against this sequence · other files open in new tabs"
+        : "Drop files to open them";
       dropOverlay.classList.toggle("ps-visible", state === "over");
     }
   );
@@ -539,6 +604,10 @@ export function mountMain(root: HTMLElement, initial: (string | null)[]) {
     flushUsage: () => flushUsage(),
     /** Runs a menu item by its id, as the native menu or the browser's menu does. */
     menu: (id: string) => runMenu(id),
+    /** Drops file paths on the window (Home or the active tab), as a native drag-and-drop does. */
+    dropPaths: (paths: string[]) => handleDrop(Promise.resolve(droppedPaths(paths))),
+    /** Visit-only uploads currently held in memory (used by e2e/web.mjs). */
+    uploadCount: () => uploadedCount(),
     /** Makes the browser version's core panic (e2e/web.mjs); rejects with its message. */
     trapCore: () => trapWebCore()
   };

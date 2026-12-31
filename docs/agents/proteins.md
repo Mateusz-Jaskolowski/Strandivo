@@ -92,6 +92,9 @@ and CI checks that they exist.
   translation is shown. They use `src/views/regionTracks.ts` to pack and draw both the
   bars and captions, so names do not collide or widen the scroller. The primer's panel
   shows all regions in its visible template window, including neighbouring boundaries.
+  The Reads tab's alignment has its own display-only Regions toggle (off by default,
+  hidden when no CDS has drawable regions), mapping CDS regions onto alignment columns
+  through `src/lib/alignRegions.ts` right below the Features strip.
 - **The protein figure** (in Protein details, `src/views/proteinDialog.ts`) opens from
   Details & schematic… in the inspector for a CDS or one of its regions. It is laid out
   once as shapes with concrete colours (`src/lib/proteinFigure.ts`), which `src/views/proteinFigure.ts` draws

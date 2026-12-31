@@ -23,6 +23,8 @@ lack a quality score.
 
 - **Settings in tabs.** Settings remembers the last tab you used. Links from Info and
   Reads go straight to the relevant tab.
+- Selecting amino acids in a CDS now shows the amino-acid count beside the base length in
+  the status bar, excluding stop codons.
 - Right-click a primer and choose **Duplicate primer…** to open a pre-filled copy in the
   primer editor without changing the original.
 - The browser tab now shows the Strandivo icon.
@@ -41,6 +43,8 @@ lack a quality score.
 - **Opening files.** Home retries unreadable files on refresh. If a folder is
   unavailable, its last file list stays visible and is marked as cached. You can review
   warnings in the file’s tab, including any feature positions corrected on opening.
+- Dropping a `.txt` sequence file onto an open sequence now asks whether to open it as a
+  sequence in a new tab or add it as a read.
 - In a browser, a new upload no longer inherits a previous upload’s map rotation or
   hides the offer to look for features because you dismissed it on another file.
 - Send feedback now checks your reply address for invisible control characters.
@@ -78,6 +82,9 @@ lack a quality score.
   bottom of dialogs.
 - **Read quality.** Reads and clones now show which differences lack a quality score.
   Copied summaries count scored and unscored differences separately.
+- **Protein regions in Reads.** Turn on Regions in the alignment header to show protein
+  regions below features alongside your reads. The toggle appears whenever the sequence
+  has protein regions and remembers your choice.
 - **Read groups.** When several reads come from one file, reopening a check or the
   original document keeps your groups and read order. Removed reads stay out. If
   alignment fails after regrouping, Reads clears the old results and lets you retry with

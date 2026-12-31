@@ -41,6 +41,8 @@ lack a quality score.
 - **Opening files.** Home retries unreadable files on refresh. If a folder is
   unavailable, its last file list stays visible and is marked as cached. You can review
   warnings in the file’s tab, including any feature positions corrected on opening.
+- Dropping a `.txt` sequence file onto an open sequence now asks whether to open it as a
+  sequence in a new tab or add it as a read.
 - In a browser, a new upload no longer inherits a previous upload’s map rotation or
   hides the offer to look for features because you dismissed it on another file.
 - Send feedback now checks your reply address for invisible control characters.

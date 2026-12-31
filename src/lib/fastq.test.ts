@@ -22,4 +22,6 @@ test("a broken file says so", () => {
   assert.throws(() => parseFastq("ACGT\n"), /Line 1/);
   assert.throws(() => parseFastq("@a\nACGT\n"), /no qualities/);
   assert.throws(() => parseFastq("@a\nACGT\n+\nII\n"), /4 bases but 2 qualities/);
+  assert.throws(() => parseFastq("@a\nACGT\n+\nI II\n"), /invalid quality/i);
+  assert.throws(() => parseFastq("@a\nACGT\n+\nIII\u007f\n"), /invalid quality/i);
 });

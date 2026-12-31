@@ -17,7 +17,7 @@ import { statusFailure, UniprotLookupError } from "./lib/uniprot.ts";
 import {
   allowFolder as allowFolderKey,
   canPickFolders,
-  droppedKeys,
+  captureDroppedFiles,
   folderAccess as folderKeyAccess,
   isBrowserKey,
   isHandleKey,
@@ -30,7 +30,8 @@ import {
   readKey,
   requestAccess,
   saveKey,
-  uploadInfo
+  uploadInfo,
+  type DroppedFile
 } from "./webFiles.ts";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -942,9 +943,26 @@ export async function onMenu(handler: (id: string) => void): Promise<void> {
 }
 
 export type DropState = "over" | "leave";
+export type { DroppedFile };
 
-/** Files dropped on the window: paths in the app, keys in a browser (src/webFiles.ts). */
-export async function onFileDrop(onDrop: (paths: string[]) => void, onHover?: (state: DropState) => void): Promise<void> {
+/** Wraps desktop paths as `DroppedFile`s so native drops and tests share one path. */
+export function droppedPaths(paths: string[]): DroppedFile[] {
+  return paths.map(path => {
+    let cachedBytes: Promise<Uint8Array> | null = null;
+    return {
+      name: basename(path),
+      readBytes: () => (cachedBytes ??= readFile(path)),
+      commit: () => Promise.resolve(path)
+    };
+  });
+}
+
+/**
+ * Files dropped on the window. `onDrop` runs synchronously on drop so the caller captures
+ * the active tab at drop time; on the web, handles and uploads are committed only when
+ * the caller invokes `commit()` on each file.
+ */
+export async function onFileDrop(onDrop: (files: Promise<DroppedFile[]>) => void, onHover?: (state: DropState) => void): Promise<void> {
   if (!isDesktop) {
     const withFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files");
     // Entering a child leaves its parent: only the last leave is the window's.
@@ -969,7 +987,7 @@ export async function onFileDrop(onDrop: (paths: string[]) => void, onHover?: (s
       e.preventDefault();
       depth = 0;
       onHover?.("leave");
-      void droppedKeys(e.dataTransfer!).then(keys => keys.length && onDrop(keys));
+      onDrop(captureDroppedFiles(e.dataTransfer!));
     });
     return;
   }
@@ -978,7 +996,7 @@ export async function onFileDrop(onDrop: (paths: string[]) => void, onHover?: (s
     const p = event.payload;
     if (p.type === "drop") {
       onHover?.("leave");
-      onDrop(p.paths);
+      onDrop(Promise.resolve(droppedPaths(p.paths)));
     } else if (p.type === "leave") {
       onHover?.("leave");
     } else {

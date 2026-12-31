@@ -33,7 +33,13 @@ export function parseFastq(text: string): FastqRead[] {
     let quals = "";
     while (i < lines.length && quals.length < sequence.length) quals += lines[i++].trim();
     if (quals.length !== sequence.length) throw new Error(`Read ${name} has ${sequence.length} bases but ${quals.length} qualities.`);
-    out.push({ name, sequence, qualities: Array.from(quals, c => c.charCodeAt(0) - 33) });
+    const qualities: number[] = [];
+    for (const c of quals) {
+      const code = c.charCodeAt(0);
+      if (code < 33 || code > 126) throw new Error(`Read ${name} has invalid quality characters.`);
+      qualities.push(code - 33);
+    }
+    out.push({ name, sequence, qualities });
   }
   return out;
 }

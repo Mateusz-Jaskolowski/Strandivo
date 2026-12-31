@@ -70,32 +70,54 @@ export function classifyTxtContent(bytes: Uint8Array): TxtDropContent {
   const trimmed = text.trim();
   if (!trimmed) return "unsupported";
 
-  // GenBank stored with a `.txt` extension.
+  // GenBank (single or multi-record) stored with a `.txt` extension: validate every record.
   if (/^LOCUS\b/.test(trimmed)) {
     const lines = trimmed.split(/\r?\n/);
-    const originIdx = lines.findIndex(line => /^\s*ORIGIN\b/.test(line));
-    if (originIdx < 0) return "unsupported";
-    let bases = 0;
-    for (let i = originIdx + 1; i < lines.length; i++) {
-      if (/^\s*\/\//.test(lines[i])) break;
-      const stripped = lines[i].replace(/[\s0-9]/g, "");
-      if (!stripped) continue;
-      if (!IUPAC_DNA.test(stripped)) return "unsupported";
-      bases += stripped.length;
+    let i = 0;
+    let records = 0;
+    while (i < lines.length) {
+      while (i < lines.length && !lines[i].trim()) i++;
+      if (i >= lines.length) break;
+      if (!/^\s*LOCUS\b/.test(lines[i])) return "unsupported";
+      i++;
+      let foundOrigin = false;
+      let bases = 0;
+      let closed = false;
+      while (i < lines.length) {
+        const line = lines[i++];
+        if (/^\s*\/\//.test(line)) {
+          closed = true;
+          break;
+        }
+        if (!foundOrigin) {
+          if (/^\s*ORIGIN\b/.test(line)) foundOrigin = true;
+          continue;
+        }
+        const stripped = line.replace(/[\s0-9]/g, "");
+        if (!stripped) continue;
+        if (!IUPAC_DNA.test(stripped)) return "unsupported";
+        bases += stripped.length;
+      }
+      if (!foundOrigin || bases === 0) return "unsupported";
+      records++;
+      if (!closed && i < lines.length) return "unsupported";
     }
-    return bases > 0 ? "both" : "unsupported";
+    return records > 0 ? "both" : "unsupported";
   }
 
-  // FASTA (single or multi-record) stored with a `.txt` extension.
+  // FASTA (single or multi-record) stored with a `.txt` extension: every record must have valid DNA bases.
   if (trimmed.startsWith(">")) {
     let inRecord = false;
     let recordBases = 0;
-    let anyRecord = false;
+    let records = 0;
     for (const line of trimmed.split(/\r?\n/)) {
       const s = line.trim();
       if (!s || s.startsWith(";")) continue;
       if (s.startsWith(">")) {
-        if (inRecord && recordBases > 0) anyRecord = true;
+        if (inRecord) {
+          if (recordBases === 0) return "unsupported";
+          records++;
+        }
         inRecord = true;
         recordBases = 0;
         continue;
@@ -106,15 +128,18 @@ export function classifyTxtContent(bytes: Uint8Array): TxtDropContent {
       if (!IUPAC_DNA.test(stripped)) return "unsupported";
       recordBases += stripped.length;
     }
-    if (inRecord && recordBases > 0) anyRecord = true;
-    return anyRecord ? "both" : "unsupported";
+    if (!inRecord || recordBases === 0) return "unsupported";
+    records++;
+    return records > 0 ? "both" : "unsupported";
   }
 
   // FASTQ stored with a `.txt` extension is genuine read-only input.
   if (trimmed.startsWith("@")) {
     try {
       const reads = parseFastq(text);
-      if (reads.length && reads.every(r => r.sequence.length > 0 && IUPAC_DNA.test(r.sequence))) return "read";
+      if (reads.length && reads.every(r => r.sequence.length > 0 && IUPAC_DNA.test(r.sequence) && r.qualities.every(q => q >= 0 && q <= 93))) {
+        return "read";
+      }
     } catch {
       /* fall through to unsupported */
     }

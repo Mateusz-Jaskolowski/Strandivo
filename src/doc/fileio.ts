@@ -38,9 +38,12 @@ function toFile(bytes: Uint8Array, name: string): File | Uint8Array | string {
 /** Parses any supported sequence file. Throws with a readable message if nothing could be read. */
 export async function parseSequenceFile(bytes: Uint8Array, path: string): Promise<ParsedFile> {
   const name = basename(path);
-  const text = binaryFile.test(name) ? "" : new TextDecoder().decode(bytes);
-  const genbank = /^\s*LOCUS\b/.test(text) ? normalizeJoinedComplements(text) : null;
-  const results = await anyToJson(genbank ?? toFile(bytes, name), { fileName: name, acceptParts: true });
+  const rawText = binaryFile.test(name) ? "" : new TextDecoder().decode(bytes);
+  const text = rawText.startsWith("\uFEFF") ? rawText.slice(1) : rawText;
+  const trimmedStart = text.trimStart();
+  const genbank = /^LOCUS\b/.test(trimmedStart) ? normalizeJoinedComplements(text) : null;
+  const fasta = !genbank && trimmedStart.startsWith(">") ? trimmedStart : null;
+  const results = await anyToJson(genbank ?? fasta ?? toFile(bytes, name), { fileName: name, acceptParts: true });
   const ok = (results || []).filter(r => r && r.success && r.parsedSequence);
   const warnings = (results || []).flatMap(r => r?.messages || []).filter(m => !/^Parsed using/i.test(m));
   if (!ok.length) {

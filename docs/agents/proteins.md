@@ -141,6 +141,14 @@ and CI checks that they exist.
   expand to whole residues, and a terminal stop is excluded. When several CDSs contain
   the selection, ask which protein owns the region rather than silently choosing one.
   Right-clicking a drawn feature within a plain selection keeps that selection.
+- **Selected amino acids** (`src/lib/codonSelection.ts`): `selectedAminoAcidCount` and
+  `selectedCodonProtein` share one pick-resolution and translation helper so the status
+  bar and Selection inspector always agree across `/codon_start`, spliced exons, circular
+  origin crossings, U-as-T and amber suppression. The Selection inspector shows the
+  amino-acid count for any valid codon picks, and its foldable `Protein` section (mass,
+  ε280, A280 and Copy protein) only when every valid pick belongs to one CDS and forms a
+  single contiguous residue span — including across an intron or the origin where the
+  underlying DNA selection holds multiple ranges.
 - **Features into regions** (`src/lib/foldRegions.ts`): files often mark a protein's
   domains, CDRs, linkers and tags as short features inside its CDS, and each can become a
   region of it, the feature deleted, in one `store.apply`. A feature is listed when every

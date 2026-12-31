@@ -28,6 +28,9 @@ lack a quality score.
   Reads go straight to the relevant tab.
 - Selecting amino acids in a CDS now shows the amino-acid count beside the base length in
   the status bar, excluding stop codons.
+- Selecting a contiguous stretch of amino acids in a CDS now shows its amino-acid count,
+  molecular mass (kDa), ε280 and A280 in the Selection inspector, with a button to copy
+  the selected protein sequence.
 - Right-click a primer and choose **Duplicate primer…** to open a pre-filled copy in the
   primer editor without changing the original.
 - The browser tab now shows the Strandivo icon.

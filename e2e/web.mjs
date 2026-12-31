@@ -349,6 +349,13 @@ async function main(outDir) {
     s = await Session.start(outDir);
     await s.go(`${base}/?open=/testdata/e2e/pUC19-annotated.gb`);
     check("The web build opens a file in a tab with its map", await s.waitFor("document.querySelector('.sv-map-svgel .sv-map-feature')", 30000));
+    check("The browser tab has a loadable Strandivo icon", await s.execAsync(`
+      const icon = document.querySelector('link[rel~="icon"]');
+      if (!icon || new URL(icon.href).origin !== location.origin) return done(false);
+      const image = new Image();
+      image.src = icon.href;
+      image.decode().then(() => done(image.naturalWidth === 32 && image.naturalHeight === 32), () => done(false));
+    `));
     check(
       "Nothing stands in for the core: no shell and no test hooks",
       await s.exec("return !('__TAURI_INTERNALS__' in window) && !window.__strandivoAlign && !window.__strandivoDetect")

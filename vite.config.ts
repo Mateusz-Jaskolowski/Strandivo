@@ -102,7 +102,11 @@ function webEntry(): Plugin {
       order: "pre",
       handler(html) {
         if (!html.includes(desktop)) throw new Error("index.html no longer loads /src/main.ts as webEntry in vite.config.ts expects.");
-        return html.replace(desktop, '<script type="module" src="/src/web.ts"></script>');
+        return {
+          html: html.replace(desktop, '<script type="module" src="/src/web.ts"></script>'),
+          // Keep the small icon as a file. The web app's img-src policy excludes data URLs.
+          tags: [{ tag: "link", attrs: { rel: "icon", type: "image/png", href: "/site/favicon.png?no-inline" } }]
+        };
       }
     }
   };

@@ -56,17 +56,29 @@ export function pairDimerLabel(pair: PairDimerMetrics): string | null {
 /** Warning sentences for any cross-dimer or self-dimer on two primers. */
 export function pairDimerWarnings(forward: { name: string; bases: string }, reverse: { name: string; bases: string }): string[] {
   const warnings: string[] = [];
-  const cross = crossDimer(forward.bases, reverse.bases);
-  if (cross >= DIMER_BASES) {
-    warnings.push(`The two primers' 3′ ends pair with each other over ${cross} bases, so they may make primer dimer.`);
+  const sameName = forward.name === reverse.name;
+  const fName = sameName ? `${forward.name} (forward)` : forward.name;
+  const rName = sameName ? `${reverse.name} (reverse)` : reverse.name;
+  const fwdOnRev = threePrimeComplementarity(forward.bases, reverse.bases);
+  const revOnFwd = threePrimeComplementarity(reverse.bases, forward.bases);
+  if (fwdOnRev >= DIMER_BASES && revOnFwd >= DIMER_BASES) {
+    warnings.push(
+      fwdOnRev === revOnFwd
+        ? `Both primers' 3′ ends pair with the other primer over ${fwdOnRev} bases, so they may make primer dimer.`
+        : `Both primers' 3′ ends pair with the other primer (${fName} over ${fwdOnRev} bases, ${rName} over ${revOnFwd} bases), so they may make primer dimer.`
+    );
+  } else if (fwdOnRev >= DIMER_BASES) {
+    warnings.push(`${fName}'s 3′ end pairs with ${rName} over ${fwdOnRev} bases, so they may make primer dimer.`);
+  } else if (revOnFwd >= DIMER_BASES) {
+    warnings.push(`${rName}'s 3′ end pairs with ${fName} over ${revOnFwd} bases, so they may make primer dimer.`);
   }
   const selfF = threePrimeComplementarity(forward.bases, forward.bases);
   if (selfF >= DIMER_BASES) {
-    warnings.push(`${forward.name}'s 3′ end pairs with itself over ${selfF} bases.`);
+    warnings.push(`${fName}'s 3′ end pairs with itself over ${selfF} bases.`);
   }
   const selfR = threePrimeComplementarity(reverse.bases, reverse.bases);
   if (selfR >= DIMER_BASES) {
-    warnings.push(`${reverse.name}'s 3′ end pairs with itself over ${selfR} bases.`);
+    warnings.push(`${rName}'s 3′ end pairs with itself over ${selfR} bases.`);
   }
   return warnings;
 }

@@ -1925,7 +1925,7 @@ async function main() {
       `${await pairRows()} of ${allPairs}`
     );
     await s.click("//*[contains(@class,'sv-primers-note')]//button[contains(., 'Show all')]", "xpath");
-    check("Show all lists them again, marked", await s.waitFor(`document.querySelectorAll('.sv-primer-table tbody tr').length === ${allPairs} && document.querySelectorAll('.sv-primer-table tbody .sv-text-warn').length >= 1`, 3000));
+    check("Show all lists them again, marked", await s.waitFor(`document.querySelectorAll('.sv-primer-table tbody tr').length === ${allPairs} && document.querySelectorAll('.sv-primer-table tbody td:nth-child(4).sv-text-warn').length >= 1`, 3000));
     await s.shot("04c-primer-pairs-tm-limit");
     await s.click("//*[contains(@class,'sv-primers-note')]//button[contains(., 'Hide them')]", "xpath");
     await setTmLimit(30);
@@ -1956,12 +1956,13 @@ async function main() {
         warn: !!cell?.classList.contains('sv-text-warn'),
         title: cell?.getAttribute('title') ?? ''
       };`);
+    const crossDimerRe = /(Dimer-F's 3′ end pairs with Dimer-R|Dimer-R's 3′ end pairs with Dimer-F|Both primers' 3′ ends pair with the other primer).*so they may make primer dimer\./;
     check(
       "Primers → Pairs shows a Dimers column with warning label and tooltip",
       pairDimer.heads[5] === "Dimers" &&
         pairDimer.warn &&
         /^Cross \d+ · self \d+ bp$/.test(pairDimer.text) &&
-        /pair with each other over \d+ bases/.test(pairDimer.title) &&
+        crossDimerRe.test(pairDimer.title) &&
         /Dimer-F's 3′ end pairs with itself over \d+ bases/.test(pairDimer.title) &&
         /Dimer-R's 3′ end pairs with itself over \d+ bases/.test(pairDimer.title),
       JSON.stringify(pairDimer)
@@ -1981,7 +1982,7 @@ async function main() {
       "Inspector → Pairs shows a compact dimer badge and full tooltip",
       /^Cross \d+ · self \d+ bp$/.test(inspPairDimer.badgeText) &&
         inspPairDimer.hasIcon &&
-        /pair with each other over \d+ bases/.test(inspPairDimer.title) &&
+        crossDimerRe.test(inspPairDimer.title) &&
         /Dimer-F's 3′ end pairs with itself over \d+ bases/.test(inspPairDimer.title) &&
         /Dimer-R's 3′ end pairs with itself over \d+ bases/.test(inspPairDimer.title),
       JSON.stringify(inspPairDimer)
@@ -1992,7 +1993,7 @@ async function main() {
     const pcrDimerText = await s.exec("return document.querySelector('.sv-pcr-result')?.textContent ?? '';");
     check(
       "PCR product dialog warns on both cross-dimer and self-dimers",
-      /The two primers' 3′ ends pair with each other over \d+ bases, so they may make primer dimer\./.test(pcrDimerText) &&
+      crossDimerRe.test(pcrDimerText) &&
         /Dimer-F's 3′ end pairs with itself over \d+ bases\./.test(pcrDimerText) &&
         /Dimer-R's 3′ end pairs with itself over \d+ bases\./.test(pcrDimerText),
       pcrDimerText.slice(0, 500)

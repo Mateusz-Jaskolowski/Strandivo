@@ -1069,9 +1069,13 @@ export class Inspector {
               h(
                 "span",
                 { class: "sv-list-meta sv-mono sv-pair-meta" },
-                `${fmt(pair.length)} bp`,
-                apart !== null ? [" · ", h("span", { class: warnApart ? "sv-text-warn" : undefined }, `Δ${apart.toFixed(1)}°`)] : null,
-                dimerLabel ? [" · ", h("span", { class: "sv-text-warn sv-dimer-warn" }, iconSvg("warn", 13), dimerLabel)] : null
+                h(
+                  "span",
+                  { class: "sv-pair-stats" },
+                  `${fmt(pair.length)} bp`,
+                  apart !== null ? [" · ", h("span", { class: warnApart ? "sv-text-warn" : undefined }, `Δ${apart.toFixed(1)}°`)] : null
+                ),
+                dimerLabel ? h("span", { class: "sv-text-warn sv-dimer-warn" }, iconSvg("warn", 13), dimerLabel) : null
               )
             );
           })

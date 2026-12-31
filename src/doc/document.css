@@ -5675,7 +5675,18 @@ text.sv-figure-pick.sv-selected { fill: var(--accent-text); }
   padding-block: 4px;
 }
 .sv-pair-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px 6px;
   margin-left: auto;
+  max-width: 100%;
+  flex-shrink: 1;
+  white-space: normal;
+}
+.sv-pair-stats {
+  white-space: nowrap;
 }
 .sv-pair-partner {
   display: inline-flex;

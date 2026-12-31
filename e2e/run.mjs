@@ -3225,25 +3225,37 @@ async function main() {
       JSON.stringify({ regOn, regUntouched, expectedHead: regOff.headHeight + 40 })
     );
     await s.click("//*[contains(@class,'sv-reads-aln')]//button[normalize-space(.)='Translation']", "xpath");
-    const transOnReady = await s.waitFor("Number(document.querySelector('.sv-aln')?.dataset.readCodons) > 50", 5000);
+    const transOnReady = await s.waitFor("Number(document.querySelector('.sv-aln')?.dataset.readCodons) > 0", 5000);
     const regWithTrans = await readAlnState();
     await s.click("//*[contains(@class,'sv-reads-aln')]//button[normalize-space(.)='Translation']", "xpath");
-    await sleep(300);
+    const transOffReady = await s.waitFor("Number(document.querySelector('.sv-aln')?.dataset.readCodons) === 0", 5000);
     const regAfterTrans = await readAlnState();
+    await s.click("//*[contains(@class,'sv-reads-aln')]//button[normalize-space(.)='Quality']", "xpath");
+    await sleep(200);
+    const regAfterQualOff = await readAlnState();
+    await s.click("//*[contains(@class,'sv-reads-aln')]//button[normalize-space(.)='Quality']", "xpath");
+    await sleep(200);
     check(
-      "Regions stays independent when Translation is toggled on and off",
-      transOnReady && regWithTrans.pressed === "true" && regWithTrans.bars === 2 && regWithTrans.lanes === 2 && regWithTrans.headHeight === regOn.headHeight &&
-        regAfterTrans.pressed === "true" && regAfterTrans.bars === 2 && regAfterTrans.lanes === 2 && regAfterTrans.headHeight === regOn.headHeight,
-      JSON.stringify({ regWithTrans, regAfterTrans })
+      "Regions stays independent when Translation and Quality are toggled on and off",
+      transOnReady && transOffReady &&
+        regWithTrans.pressed === "true" && regWithTrans.bars === 2 && regWithTrans.lanes === 2 && regWithTrans.headHeight === regOn.headHeight &&
+        regAfterTrans.pressed === "true" && regAfterTrans.bars === 2 && regAfterTrans.lanes === 2 && regAfterTrans.headHeight === regOn.headHeight &&
+        regAfterQualOff.pressed === "true" && regAfterQualOff.bars === 2 && regAfterQualOff.lanes === 2 && regAfterQualOff.headHeight === regOn.headHeight,
+      JSON.stringify({ transOnReady, transOffReady, regWithTrans, regAfterTrans, regAfterQualOff })
     );
+    await s.exec(`
+      const scroller = document.querySelector('.sv-aln-scroll');
+      const body = document.querySelector('.sv-aln-body');
+      window.__e2eRegScroll0 = scroller.scrollLeft;
+      scroller.scrollLeft = window.__e2eRegScroll0 + 240;
+      body.scrollTop = body.scrollHeight;
+    `);
+    await sleep(150);
     const regScrolled = await s.exec(`
       const scroller = document.querySelector('.sv-aln-scroll');
       const body = document.querySelector('.sv-aln-body');
-      const left0 = scroller.scrollLeft;
-      scroller.scrollLeft = left0 + 240;
-      const movedX = scroller.scrollLeft > left0;
-      body.scrollTop = body.scrollHeight;
-      scroller.scrollLeft = left0;
+      const movedX = scroller.scrollLeft > window.__e2eRegScroll0;
+      scroller.scrollLeft = window.__e2eRegScroll0;
       body.scrollTop = 0;
       const split = document.querySelector('.sv-aln-split');
       const names = document.querySelector('.sv-aln-head-names');

@@ -78,7 +78,9 @@ const OV_ROW = 16;
  * region (by name). `split`: height of a table above the alignment when both show;
  * `coverSplit`: the same for the coverage map, which needs a different height.
  */
-function loadOptions(): { traces: boolean; quality: boolean; translation: boolean; regions: boolean; view?: TopView; groupBy?: string; split?: number; coverSplit?: number } {
+type ReadsOptions = { traces: boolean; quality: boolean; translation: boolean; regions: boolean; view?: TopView; groupBy?: string; split?: number; coverSplit?: number };
+
+function loadOptions(): ReadsOptions {
   try {
     const o = JSON.parse(localStorage.getItem(OPTIONS_KEY) || "{}");
     return {
@@ -93,6 +95,18 @@ function loadOptions(): { traces: boolean; quality: boolean; translation: boolea
     };
   } catch {
     return { traces: true, quality: true, translation: false, regions: false };
+  }
+}
+
+/** Merges only changed option fields into the latest stored snapshot so other open tabs' choices aren't overwritten. */
+function saveOptions(patch: Partial<ReadsOptions>) {
+  try {
+    const current = loadOptions();
+    const next: Record<string, unknown> = { ...current, ...patch };
+    for (const [k, v] of Object.entries(patch)) if (v === undefined) delete next[k];
+    localStorage.setItem(OPTIONS_KEY, JSON.stringify(next));
+  } catch {
+    /* storage unavailable */
   }
 }
 
@@ -1031,11 +1045,8 @@ export class ReadsView {
       this.fitTop();
     };
     const save = () => {
-      try {
-        localStorage.setItem(OPTIONS_KEY, JSON.stringify(this.options));
-      } catch {
-        /* storage unavailable */
-      }
+      const coverage = this.topView() === "coverage";
+      saveOptions(coverage ? { coverSplit: this.options.coverSplit } : { split: this.options.split });
     };
     return splitter({ axis: "y", label: "Resize alignment", class: "sv-reads-divider", step: 24, size: () => this.top.offsetHeight, resize: set, done: save });
   }
@@ -1052,11 +1063,7 @@ export class ReadsView {
 
   private setView(v: TopView) {
     this.options = { ...this.options, view: v };
-    try {
-      localStorage.setItem(OPTIONS_KEY, JSON.stringify(this.options));
-    } catch {
-      /* storage unavailable */
-    }
+    saveOptions({ view: v });
     this.renderCoverageHead();
     this.renderAlignmentHead();
     this.renderCloneTable();
@@ -1275,11 +1282,7 @@ export class ReadsView {
   private setGroupBy(name: string | null) {
     const { groupBy: _, ...rest } = this.options;
     this.options = name === null ? rest : { ...rest, groupBy: name };
-    try {
-      localStorage.setItem(OPTIONS_KEY, JSON.stringify(this.options));
-    } catch {
-      /* storage unavailable */
-    }
+    saveOptions({ groupBy: name ?? undefined });
     this.renderCoverageHead();
     this.renderCloneTable();
   }
@@ -1684,12 +1687,9 @@ export class ReadsView {
           class: `sv-chip${this.options[key] ? "" : " sv-chip-off"}`,
           "aria-pressed": String(this.options[key]),
           onclick: () => {
-            this.options = { ...this.options, [key]: !this.options[key] };
-            try {
-              localStorage.setItem(OPTIONS_KEY, JSON.stringify(this.options));
-            } catch {
-              /* storage unavailable */
-            }
+            const next = !this.options[key];
+            this.options = { ...this.options, [key]: next };
+            saveOptions({ [key]: next });
             this.trace.setOptions(this.options);
             this.renderAlignmentHead();
           }

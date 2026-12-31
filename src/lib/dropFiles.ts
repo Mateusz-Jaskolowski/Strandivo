@@ -78,7 +78,10 @@ export function classifyTxtContent(bytes: Uint8Array): TxtDropContent {
     while (i < lines.length) {
       while (i < lines.length && !lines[i].trim()) i++;
       if (i >= lines.length) break;
-      if (!/^\s*LOCUS\b/.test(lines[i])) return "unsupported";
+      const locusLine = lines[i];
+      if (!/^\s*LOCUS\b/.test(locusLine)) return "unsupported";
+      // Reject explicitly declared protein GenBank records even if their letters overlap IUPAC DNA.
+      if (/\b\d+\s+aa\b/i.test(locusLine) || /\bPRT\b/.test(locusLine)) return "unsupported";
       i++;
       let foundOrigin = false;
       let bases = 0;
@@ -93,6 +96,9 @@ export function classifyTxtContent(bytes: Uint8Array): TxtDropContent {
           if (/^\s*ORIGIN\b/.test(line)) foundOrigin = true;
           continue;
         }
+        if (!line.trim()) continue;
+        // GenBank sequence lines under ORIGIN are indented; unindented lines are dropped by the parser.
+        if (!/^\s/.test(line)) return "unsupported";
         const stripped = line.replace(/[\s0-9]/g, "");
         if (!stripped) continue;
         if (!IUPAC_DNA.test(stripped)) return "unsupported";

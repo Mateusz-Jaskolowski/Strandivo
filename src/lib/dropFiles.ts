@@ -3,6 +3,7 @@
 
 // Pure classification and routing for files dropped onto an open document.
 
+import { parseFastq } from "./fastq.ts";
 import { extension, isTraceFile, TEXT_READ_EXTENSIONS } from "./files.ts";
 import { CHECK_EXTENSION } from "./readCheck.ts";
 
@@ -10,16 +11,16 @@ import { CHECK_EXTENSION } from "./readCheck.ts";
 const UNAMBIGUOUS_TEXT_READ_EXTENSIONS = TEXT_READ_EXTENSIONS.filter(ext => ext !== "txt");
 
 const IUPAC_DNA = /^[ACGTUNRYKMSWBDHV]+$/i;
-const CORE_BASE = /[ACGTUN]/i;
 
 export type DropFileKind = "read" | "txt" | "check" | "other";
+export type TxtDropContent = "both" | "read" | "unsupported";
 export type TxtDropChoice = "open-sequence" | "add-reads" | "cancel";
 
 export interface DropEntry<T> {
   item: T;
   name: string;
-  /** True only for `.txt` files whose contents can sensibly open either as a sequence or as reads. */
-  ambiguousTxt?: boolean;
+  /** Classification of a `.txt` file's contents; omitted for non-`.txt` files. */
+  txtContent?: TxtDropContent;
 }
 
 export interface DocumentDropPlan<T> {
@@ -33,6 +34,8 @@ export interface DocumentDropPlan<T> {
   reads: T[];
   /** Sequences and `.svcheck` files to open in tabs, in input order. */
   open: T[];
+  /** Unsupported `.txt` files that should report an error instead of creating bogus reads. */
+  rejected: T[];
 }
 
 export const isTxtDrop = (name: string) => extension(name) === "txt";
@@ -47,42 +50,40 @@ export function classifyDropFile(name: string): DropFileKind {
 }
 
 /**
- * Whether a dropped `.txt` file's contents can be opened either as a sequence or as
- * sequencing read(s): non-empty, not gzipped or binary, and formatted as GenBank,
- * FASTA (single or multi-record), or plain nucleotide letters (with optional whitespace
- * and base-position numbers).
- *
- * Empty/whitespace files, compressed/binary data, and non-sequence prose return false so
- * they skip the choice dialog and follow normal handling.
+ * Classifies a dropped `.txt` file's contents:
+ * - `"both"`: GenBank, FASTA (single or multi-record), or plain IUPAC nucleotide sequence
+ *   (with optional whitespace, digits or `-` gaps) — can sensibly open either as a sequence
+ *   or as sequencing read(s).
+ * - `"read"`: valid FASTQ stored with a `.txt` extension — genuine read-only input.
+ * - `"unsupported"`: empty, gzipped, binary, protein FASTA, prose or malformed text.
  */
-export function canOpenTxtBothWays(bytes: Uint8Array): boolean {
-  if (!bytes.length) return false;
-  // Gzipped files fail `parseReadFile`.
-  if (bytes[0] === 0x1f && bytes[1] === 0x8b) return false;
+export function classifyTxtContent(bytes: Uint8Array): TxtDropContent {
+  if (!bytes.length) return "unsupported";
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b) return "unsupported";
   // Reject binary data (NUL byte in leading chunk).
   const limit = Math.min(bytes.length, 8192);
   for (let i = 0; i < limit; i++) {
-    if (bytes[i] === 0) return false;
+    if (bytes[i] === 0) return "unsupported";
   }
   const raw = new TextDecoder().decode(bytes);
   const text = raw.startsWith("\uFEFF") ? raw.slice(1) : raw;
   const trimmed = text.trim();
-  if (!trimmed) return false;
+  if (!trimmed) return "unsupported";
 
   // GenBank stored with a `.txt` extension.
   if (/^LOCUS\b/.test(trimmed)) {
     const lines = trimmed.split(/\r?\n/);
     const originIdx = lines.findIndex(line => /^\s*ORIGIN\b/.test(line));
-    if (originIdx < 0) return false;
+    if (originIdx < 0) return "unsupported";
     let bases = 0;
     for (let i = originIdx + 1; i < lines.length; i++) {
       if (/^\s*\/\//.test(lines[i])) break;
       const stripped = lines[i].replace(/[\s0-9]/g, "");
       if (!stripped) continue;
-      if (!IUPAC_DNA.test(stripped)) return false;
+      if (!IUPAC_DNA.test(stripped)) return "unsupported";
       bases += stripped.length;
     }
-    return bases > 0;
+    return bases > 0 ? "both" : "unsupported";
   }
 
   // FASTA (single or multi-record) stored with a `.txt` extension.
@@ -99,20 +100,41 @@ export function canOpenTxtBothWays(bytes: Uint8Array): boolean {
         recordBases = 0;
         continue;
       }
-      if (!inRecord) return false;
+      if (!inRecord) return "unsupported";
       const stripped = s.replace(/[\s0-9-]/g, "");
       if (!stripped) continue;
-      if (!IUPAC_DNA.test(stripped)) return false;
+      if (!IUPAC_DNA.test(stripped)) return "unsupported";
       recordBases += stripped.length;
     }
     if (inRecord && recordBases > 0) anyRecord = true;
-    return anyRecord;
+    return anyRecord ? "both" : "unsupported";
   }
 
-  // Plain nucleotide sequence (optionally with spaces, newlines or base numbers).
-  const stripped = trimmed.replace(/[\s0-9]/g, "");
-  if (!stripped.length) return false;
-  return IUPAC_DNA.test(stripped) && CORE_BASE.test(stripped);
+  // FASTQ stored with a `.txt` extension is genuine read-only input.
+  if (trimmed.startsWith("@")) {
+    try {
+      const reads = parseFastq(text);
+      if (reads.length && reads.every(r => r.sequence.length > 0 && IUPAC_DNA.test(r.sequence))) return "read";
+    } catch {
+      /* fall through to unsupported */
+    }
+    return "unsupported";
+  }
+
+  // Plain nucleotide sequence (optionally with spaces, newlines, base numbers or `-` gaps).
+  const stripped = trimmed.replace(/[\s0-9-]/g, "");
+  if (!stripped.length) return "unsupported";
+  return IUPAC_DNA.test(stripped) ? "both" : "unsupported";
+}
+
+/** Whether a dropped `.txt` file can sensibly open either as a sequence or as reads. */
+export const canOpenTxtBothWays = (bytes: Uint8Array): boolean => classifyTxtContent(bytes) === "both";
+
+/** Plain message for a dropped `.txt` file rejected as unsupported. */
+export function unsupportedTxtMessage(name: string, bytes: Uint8Array): string {
+  if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) return `${name} is compressed. Unzip it first.`;
+  if (!bytes.length || !new TextDecoder().decode(bytes).replace(/^\uFEFF/, "").trim()) return `${name} doesn't contain a sequence.`;
+  return `${name} doesn't contain a DNA sequence or sequencing read.`;
 }
 
 /**
@@ -122,11 +144,12 @@ export function canOpenTxtBothWays(bytes: Uint8Array): boolean {
  */
 export function planDocumentDrop<T>(entries: readonly DropEntry<T>[], choice: TxtDropChoice): DocumentDropPlan<T> {
   if (choice === "cancel") {
-    return { cancelled: true, currentChecksFirst: [], reads: [], open: [] };
+    return { cancelled: true, currentChecksFirst: [], reads: [], open: [], rejected: [] };
   }
   const reads: T[] = [];
   const open: T[] = [];
   const checks: T[] = [];
+  const rejected: T[] = [];
   for (const entry of entries) {
     const kind = classifyDropFile(entry.name);
     if (kind === "read") {
@@ -136,16 +159,20 @@ export function planDocumentDrop<T>(entries: readonly DropEntry<T>[], choice: Tx
       open.push(entry.item);
     } else if (kind === "other") {
       open.push(entry.item);
-    } else if (entry.ambiguousTxt && choice === "open-sequence") {
-      open.push(entry.item);
-    } else {
+    } else if (entry.txtContent === "both") {
+      if (choice === "open-sequence") open.push(entry.item);
+      else reads.push(entry.item);
+    } else if (entry.txtContent === "read") {
       reads.push(entry.item);
+    } else {
+      rejected.push(entry.item);
     }
   }
   return {
     cancelled: false,
     currentChecksFirst: reads.length ? checks : [],
     reads,
-    open
+    open,
+    rejected
   };
 }

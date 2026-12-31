@@ -31,7 +31,7 @@ import {
 import { addRecentFile } from "../recent.ts";
 import { track, trackOnce } from "../usage.ts";
 import { basename, dirname, extension, formatForPath, joinPath, stripExtension, suggestedSaveName, type SaveFormat } from "../lib/files.ts";
-import { canOpenTxtBothWays, classifyDropFile, planDocumentDrop, type DropEntry, type TxtDropChoice } from "../lib/dropFiles.ts";
+import { classifyDropFile, classifyTxtContent, planDocumentDrop, unsupportedTxtMessage, type DropEntry, type TxtDropChoice, type TxtDropContent } from "../lib/dropFiles.ts";
 import { CHECK_EXTENSION, checkFileText, checkPaths, matchByName, type ReadCheck } from "../lib/readCheck.ts";
 import { rememberedReads, rememberReads } from "../readChecks.ts";
 import { rememberedRotation, rememberRotation } from "../mapRotations.ts";
@@ -1260,20 +1260,25 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
   async function drop(files: DroppedFile[]) {
     if (!files.length || reads.disposed || !app.isConnected) return;
     const entries: DropEntry<DroppedFile>[] = [];
+    const txtBytes = new Map<DroppedFile, Uint8Array>();
+    const readErrors = new Map<DroppedFile, string>();
     for (const file of files) {
-      let ambiguousTxt = false;
+      let txtContent: TxtDropContent | undefined;
       if (classifyDropFile(file.name) === "txt") {
         try {
-          ambiguousTxt = canOpenTxtBothWays(await file.readBytes());
-        } catch {
-          ambiguousTxt = false;
+          const bytes = await file.readBytes();
+          txtBytes.set(file, bytes);
+          txtContent = classifyTxtContent(bytes);
+        } catch (e) {
+          readErrors.set(file, String(e));
+          txtContent = "unsupported";
         }
         if (reads.disposed || !app.isConnected) return;
       }
-      entries.push({ item: file, name: file.name, ambiguousTxt });
+      entries.push({ item: file, name: file.name, txtContent });
     }
 
-    const ambiguous = entries.filter(e => e.ambiguousTxt);
+    const ambiguous = entries.filter(e => e.txtContent === "both");
     let choice: TxtDropChoice = "add-reads";
     if (ambiguous.length) {
       choice = await askTxtDropChoice(
@@ -1286,11 +1291,19 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
     const plan = planDocumentDrop(entries, choice);
     if (plan.cancelled) return;
 
+    const rejected = new Set(plan.rejected);
     const committed = new Map<DroppedFile, string>();
     for (const entry of entries) {
+      if (rejected.has(entry.item)) continue;
       const resolved = await entry.item.commit();
       if (reads.disposed) return;
       if (resolved) committed.set(entry.item, resolved);
+    }
+
+    if (plan.rejected.length) {
+      const first = plan.rejected[0];
+      const reason = readErrors.get(first) ?? unsupportedTxtMessage(first.name, txtBytes.get(first) ?? new Uint8Array());
+      toast(plan.rejected.length === 1 ? reason : `Skipped ${fmt(plan.rejected.length)} unsupported .txt files. ${reason}`, "error", 6000);
     }
 
     const handledChecks = new Set<string>();

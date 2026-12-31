@@ -3,7 +3,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canOpenTxtBothWays, classifyDropFile, isTxtDrop, planDocumentDrop } from "./dropFiles.ts";
+import { parseReadFile, parseSequenceFile } from "../doc/fileio.ts";
+import { canOpenTxtBothWays, classifyDropFile, classifyTxtContent, isTxtDrop, planDocumentDrop, unsupportedTxtMessage } from "./dropFiles.ts";
 
 const bytesOf = (text: string) => new TextEncoder().encode(text);
 
@@ -24,46 +25,90 @@ test("classifyDropFile separates txt, unambiguous reads, checks and other sequen
   }
 });
 
-test("canOpenTxtBothWays accepts FASTA, multi-FASTA, plain DNA/RNA/IUPAC and GenBank", () => {
-  assert.equal(canOpenTxtBothWays(bytesOf(">insert\nATGCGTACGT\nTTAA\n")), true);
-  assert.equal(canOpenTxtBothWays(bytesOf("\uFEFF>r1\nATGC\n>r2\nGGCC\n")), true);
-  assert.equal(canOpenTxtBothWays(bytesOf(">r1\n;comment\n1 atgc 4\n")), true);
-  assert.equal(canOpenTxtBothWays(bytesOf("ATGCGTACGT\nTTAA\n")), true);
-  assert.equal(canOpenTxtBothWays(bytesOf("  1 atgcgtacgt 10\n 11 ttaaccggtt 20\n")), true);
-  assert.equal(canOpenTxtBothWays(bytesOf("AUGCGUACGU\n")), true);
-  assert.equal(canOpenTxtBothWays(bytesOf("ATGNRYKMSWBDHV\n")), true);
-  assert.equal(canOpenTxtBothWays(bytesOf("NNNN\n")), true);
-  assert.equal(
-    canOpenTxtBothWays(bytesOf("LOCUS       sample 10 bp DNA linear\nORIGIN\n        1 atgcgtacgt\n//\n")),
-    true
-  );
-  assert.equal(
-    canOpenTxtBothWays(bytesOf("LOCUS       sample 10 bp DNA linear\r\nORIGIN\r\n        1 atgcgtacgt\r\n//\r\n")),
-    true
-  );
+test("classifyTxtContent accepts FASTA, multi-FASTA, plain IUPAC/gapped DNA/RNA and GenBank", () => {
+  for (const text of [
+    ">insert\nATGCGTACGT\nTTAA\n",
+    "\uFEFF>r1\nATGC\n>r2\nGGCC\n",
+    ">r1\n;comment\n1 atgc 4\n",
+    "   >r1\nATGC\n",
+    ">r1\nATGC\n  >r2\nGGCC\n",
+    "ATGCGTACGT\nTTAA\n",
+    "  1 atgcgtacgt 10\n 11 ttaaccggtt 20\n",
+    "AUGCGUACGU\n",
+    "ATGNRYKMSWBDHV\n",
+    "RYSWKMBDHV\n",
+    "ACGT----GAT\n",
+    "NNNN\n",
+    "LOCUS       sample 10 bp DNA linear\nORIGIN\n        1 atgcgtacgt\n//\n",
+    "LOCUS       sample 10 bp DNA linear\r\nORIGIN\r\n        1 atgcgtacgt\r\n//\r\n"
+  ]) {
+    assert.equal(classifyTxtContent(bytesOf(text)), "both", text);
+    assert.equal(canOpenTxtBothWays(bytesOf(text)), true, text);
+  }
 });
 
-test("canOpenTxtBothWays rejects empty, gzipped, binary, empty FASTA/GenBank and prose", () => {
-  assert.equal(canOpenTxtBothWays(new Uint8Array()), false);
-  assert.equal(canOpenTxtBothWays(bytesOf("   \n\t  \r\n")), false);
-  assert.equal(canOpenTxtBothWays(bytesOf("12345 67890\n")), false);
-  assert.equal(canOpenTxtBothWays(new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0x41, 0x54, 0x47, 0x43])), false);
-  assert.equal(canOpenTxtBothWays(new Uint8Array([0x41, 0x54, 0x00, 0x47, 0x43])), false);
-  assert.equal(canOpenTxtBothWays(bytesOf(">empty_record\n\n")), false);
-  assert.equal(canOpenTxtBothWays(bytesOf(">protein\nMKKLLVVEEFF\n")), false);
-  assert.equal(canOpenTxtBothWays(bytesOf("LOCUS       empty 0 bp DNA linear\n//\n")), false);
-  assert.equal(canOpenTxtBothWays(bytesOf("LOCUS       empty 0 bp DNA linear\nORIGIN\n//\n")), false);
-  assert.equal(canOpenTxtBothWays(bytesOf("Hello world, these are my lab notes about the cloning experiment.\n")), false);
-  assert.equal(canOpenTxtBothWays(bytesOf("Name\tSequence\nP1\tATGCGTACGT\n")), false);
+test("classifyTxtContent recognizes FASTQ-in-.txt as read-only and rejects unsupported text", () => {
+  assert.equal(classifyTxtContent(bytesOf("@read1\nATGC\n+\nIIII\n")), "read");
   assert.equal(canOpenTxtBothWays(bytesOf("@read1\nATGC\n+\nIIII\n")), false);
+
+  assert.equal(classifyTxtContent(new Uint8Array()), "unsupported");
+  assert.equal(classifyTxtContent(bytesOf("   \n\t  \r\n")), "unsupported");
+  assert.equal(classifyTxtContent(bytesOf("12345 67890\n")), "unsupported");
+  assert.equal(classifyTxtContent(new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0x41, 0x54, 0x47, 0x43])), "unsupported");
+  assert.equal(classifyTxtContent(new Uint8Array([0x41, 0x54, 0x00, 0x47, 0x43])), "unsupported");
+  assert.equal(classifyTxtContent(bytesOf(">empty_record\n\n")), "unsupported");
+  assert.equal(classifyTxtContent(bytesOf(">protein\nMKKLLVVEEFF\n")), "unsupported");
+  assert.equal(classifyTxtContent(bytesOf("LOCUS       empty 0 bp DNA linear\n//\n")), "unsupported");
+  assert.equal(classifyTxtContent(bytesOf("LOCUS       empty 0 bp DNA linear\nORIGIN\n//\n")), "unsupported");
+  assert.equal(classifyTxtContent(bytesOf("Hello world, these are my lab notes about the cloning experiment.\n")), "unsupported");
+  assert.equal(classifyTxtContent(bytesOf("Name\tSequence\nP1\tATGCGTACGT\n")), "unsupported");
+  assert.equal(classifyTxtContent(bytesOf("@bad\nATGC\n+\nII\n")), "unsupported");
+
+  assert.match(unsupportedTxtMessage("foo.txt", new Uint8Array([0x1f, 0x8b, 0x08])), /compressed/i);
+  assert.match(unsupportedTxtMessage("empty.txt", bytesOf("  \n")), /doesn't contain a sequence/i);
+  assert.match(unsupportedTxtMessage("notes.txt", bytesOf("Hello world")), /doesn't contain a DNA sequence/i);
+});
+
+test("accepted .txt formats agree between parseSequenceFile and parseReadFile", async () => {
+  const cases: { name: string; text: string; expected: string[] }[] = [
+    { name: "comment.txt", text: ">r1\n;comment\n1 atgc 4\n", expected: ["atgc"] },
+    { name: "indented.txt", text: "   >r1\nATGC\n", expected: ["ATGC"] },
+    { name: "multi-indented.txt", text: ">r1\nATGC\n  >r2\nGGCC\n", expected: ["ATGC", "GGCC"] },
+    { name: "bom.txt", text: "\uFEFF>r1\nATGC\n>r2\nTTAA\n", expected: ["ATGC", "TTAA"] },
+    { name: "iupac.txt", text: "RYSWKMBDHV\n", expected: ["RYSWKMBDHV"] },
+    { name: "gapped.txt", text: "ACGT----GAT\n", expected: ["ACGTGAT"] },
+    { name: "gb.txt", text: "LOCUS       sample 10 bp DNA linear\nORIGIN\n        1 atgcgtacgt\n//\n", expected: ["atgcgtacgt"] }
+  ];
+  for (const c of cases) {
+    const bytes = bytesOf(c.text);
+    assert.equal(classifyTxtContent(bytes), "both", c.name);
+    const seqs = await parseSequenceFile(bytes, c.name);
+    const reads = await parseReadFile(bytes, c.name);
+    assert.deepEqual(
+      seqs.sequences.map(s => String(s.sequence).toUpperCase()),
+      c.expected.map(s => s.toUpperCase()),
+      `parseSequenceFile mismatch for ${c.name}`
+    );
+    assert.deepEqual(
+      reads.map(r => r.sequence.toUpperCase()),
+      c.expected.map(s => s.toUpperCase()),
+      `parseReadFile mismatch for ${c.name}`
+    );
+  }
+
+  // FASTQ renamed .txt parses as FASTQ with Phred qualities, not stripped letters.
+  const fq = bytesOf("@read1\nATGC\n+\nIIII\n");
+  assert.equal(classifyTxtContent(fq), "read");
+  const fqReads = await parseReadFile(fq, "reads.txt");
+  assert.deepEqual(fqReads, [{ name: "reads", sequence: "ATGC", qualities: [40, 40, 40, 40], chromatogram: null }]);
 });
 
 test("planDocumentDrop routes mixed batches, preserves input order and handles cancel", () => {
   const entries = [
     { item: "plasmid.gb", name: "plasmid.gb" },
-    { item: "insert1.txt", name: "insert1.txt", ambiguousTxt: true },
+    { item: "insert1.txt", name: "insert1.txt", txtContent: "both" as const },
     { item: "read1.ab1", name: "read1.ab1" },
-    { item: "insert2.TXT", name: "insert2.TXT", ambiguousTxt: true },
+    { item: "insert2.TXT", name: "insert2.TXT", txtContent: "both" as const },
     { item: "read2.seq", name: "read2.seq" },
     { item: "vector.fasta", name: "vector.fasta" }
   ];
@@ -72,50 +117,56 @@ test("planDocumentDrop routes mixed batches, preserves input order and handles c
     cancelled: false,
     currentChecksFirst: [],
     reads: ["read1.ab1", "read2.seq"],
-    open: ["plasmid.gb", "insert1.txt", "insert2.TXT", "vector.fasta"]
+    open: ["plasmid.gb", "insert1.txt", "insert2.TXT", "vector.fasta"],
+    rejected: []
   });
 
   assert.deepEqual(planDocumentDrop(entries, "add-reads"), {
     cancelled: false,
     currentChecksFirst: [],
     reads: ["insert1.txt", "read1.ab1", "insert2.TXT", "read2.seq"],
-    open: ["plasmid.gb", "vector.fasta"]
+    open: ["plasmid.gb", "vector.fasta"],
+    rejected: []
   });
 
   assert.deepEqual(planDocumentDrop(entries, "cancel"), {
     cancelled: true,
     currentChecksFirst: [],
     reads: [],
-    open: []
+    open: [],
+    rejected: []
   });
 });
 
-test("planDocumentDrop routes non-ambiguous txt to reads and orders svcheck before reads", () => {
+test("planDocumentDrop routes read-only txt to reads, rejects unsupported txt and orders svcheck before reads", () => {
   const entries = [
     { item: "other.gb", name: "other.gb" },
     { item: "pUC19 reads.svcheck", name: "pUC19 reads.svcheck" },
     { item: "extra.ab1", name: "extra.ab1" },
-    { item: "empty.txt", name: "empty.txt", ambiguousTxt: false },
-    { item: "ambig.txt", name: "ambig.txt", ambiguousTxt: true },
+    { item: "fastq-read.txt", name: "fastq-read.txt", txtContent: "read" as const },
+    { item: "notes.txt", name: "notes.txt", txtContent: "unsupported" as const },
+    { item: "ambig.txt", name: "ambig.txt", txtContent: "both" as const },
     { item: "second.svcheck", name: "second.svcheck" }
   ];
 
   assert.deepEqual(planDocumentDrop(entries, "open-sequence"), {
     cancelled: false,
     currentChecksFirst: ["pUC19 reads.svcheck", "second.svcheck"],
-    reads: ["extra.ab1", "empty.txt"],
-    open: ["other.gb", "pUC19 reads.svcheck", "ambig.txt", "second.svcheck"]
+    reads: ["extra.ab1", "fastq-read.txt"],
+    open: ["other.gb", "pUC19 reads.svcheck", "ambig.txt", "second.svcheck"],
+    rejected: ["notes.txt"]
   });
 
   // Without any reads in the plan, checks don't need pre-running before reads.
   const noReads = [
     { item: "pUC19 reads.svcheck", name: "pUC19 reads.svcheck" },
-    { item: "ambig.txt", name: "ambig.txt", ambiguousTxt: true }
+    { item: "ambig.txt", name: "ambig.txt", txtContent: "both" as const }
   ];
   assert.deepEqual(planDocumentDrop(noReads, "open-sequence"), {
     cancelled: false,
     currentChecksFirst: [],
     reads: [],
-    open: ["pUC19 reads.svcheck", "ambig.txt"]
+    open: ["pUC19 reads.svcheck", "ambig.txt"],
+    rejected: []
   });
 });

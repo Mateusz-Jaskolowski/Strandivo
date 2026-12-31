@@ -166,28 +166,47 @@ export async function parseReadFile(bytes: Uint8Array, path: string): Promise<Re
     if (!r?.success || !r.parsedSequence?.chromatogramData) throw new Error(`Couldn't read the trace in ${name}.`);
     return [{ name: stem, sequence: r.parsedSequence.sequence, chromatogram: compactChromatogram(r.parsedSequence.chromatogramData) }];
   }
-  const text = new TextDecoder().decode(bytes);
+  const raw = new TextDecoder().decode(bytes);
+  const text = raw.startsWith("\uFEFF") ? raw.slice(1) : raw;
+  const trimmed = text.trimStart();
   if (ext === "fastq" || ext === "fq") {
     const reads = parseFastq(text);
     if (reads.length > MAX_FASTQ_READS) throw new Error(`${name} has ${reads.length.toLocaleString("en-US")} reads, so it looks like raw reads. Add the plasmid's assembled sequence instead.`);
     return reads.map(r => ({ name: reads.length === 1 ? stem : r.name, sequence: r.sequence, qualities: r.qualities, chromatogram: null }));
   }
-  if (text.trimStart().startsWith("LOCUS")) {
+  if (trimmed.startsWith("@")) {
+    let reads: ReturnType<typeof parseFastq> | null = null;
+    try {
+      const parsed = parseFastq(text);
+      if (parsed.length) reads = parsed;
+    } catch {
+      reads = null;
+    }
+    if (reads) {
+      if (reads.length > MAX_FASTQ_READS) throw new Error(`${name} has ${reads.length.toLocaleString("en-US")} reads, so it looks like raw reads. Add the plasmid's assembled sequence instead.`);
+      return reads.map(r => ({ name: reads.length === 1 ? stem : r.name, sequence: r.sequence, qualities: r.qualities, chromatogram: null }));
+    }
+  }
+  if (trimmed.startsWith("LOCUS")) {
     const { sequences } = await parseSequenceFile(bytes, path);
     return sequences.map(s => ({ name: sequences.length === 1 ? stem : s.name || stem, sequence: String(s.sequence ?? ""), chromatogram: null }));
   }
-  if (text.trimStart().startsWith(">")) {
+  if (trimmed.startsWith(">")) {
     const out: ReadFileData[] = [];
     let current: ReadFileData | null = null;
     for (const line of text.split(/\r?\n/)) {
-      if (line.startsWith(">")) {
-        current = { name: line.slice(1).trim() || stem, sequence: "", chromatogram: null };
+      const s = line.trim();
+      if (!s || s.startsWith(";")) continue;
+      if (s.startsWith(">")) {
+        current = { name: s.slice(1).trim() || stem, sequence: "", chromatogram: null };
         out.push(current);
       } else if (current) {
-        current.sequence += line.replace(/[^A-Za-z]/g, "");
+        current.sequence += s.replace(/[^A-Za-z]/g, "");
       }
     }
-    return out.filter(r => r.sequence.length);
+    const kept = out.filter(r => r.sequence.length);
+    if (!kept.length) throw new Error(`${name} doesn't contain a sequence.`);
+    return kept;
   }
   const seq = text.replace(/[^A-Za-z]/g, "");
   if (!seq.length) throw new Error(`${name} doesn't contain a sequence.`);

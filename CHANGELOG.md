@@ -16,10 +16,11 @@ with Unreleased's notes and leaves them where they are.
 
 ## Unreleased
 
-Settings now opens at the tab you last used, and you can opt in to preview updates.
-A second Save includes edits made during the first, and you can undo lab field edits in Info.
-The Reads tab keeps your groups when you reopen a check and shows which differences
-lack a quality score.
+Settings now opens at the tab you last used, you can opt in to preview updates, and
+saving and Info undo are more reliable. The Reads tab keeps your groups on reopen, shows
+unscored differences, and can display protein regions alongside your reads. Selecting
+amino acids now shows counts and protein properties, and primers gain duplication and
+pair dimer warnings.
 
 - **Primer dimer warnings.** Primers → Pairs, the primer inspector’s Pairs list and the
   PCR product dialog (including printed PCR plans) now flag cross-dimer and self-dimer

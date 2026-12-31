@@ -45,6 +45,7 @@ import { selectionTmText } from "../lib/primers.ts";
 import { designOf } from "../lib/variable.ts";
 import { loadSettings, onSettingsChanged, saveSettings, type Settings } from "../settings.ts";
 import { invertedRanges, selectedBases, selectedRanges } from "../lib/selection.ts";
+import { selectedAminoAcidCount } from "../lib/codonSelection.ts";
 import { parseSequenceFile, serialize } from "./fileio.ts";
 import { fromParsed, toParsed, type LoadedDocument } from "./convert.ts";
 import { DocStore } from "./store.ts";
@@ -665,11 +666,14 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
     const d = store.data;
     const n = d.sequence.length;
     const { range, focus, caret } = store.selection;
+    const aa = selectedAminoAcidCount(d, store.selection.codons);
     const left: (Node | string)[] = [];
     if (store.selection.ranges) {
       const ranges = selectedRanges(store.selection);
       const bases = selectedBases(d.sequence, store.selection);
-      left.push(h("span", { class: "sv-status-strong" }, `${ranges.length} stretches selected`), h("span", null, `${fmt(bases.length)} bp`), h("span", null, `GC ${gcPercent(bases).toFixed(1)}%`));
+      left.push(h("span", { class: "sv-status-strong" }, `${ranges.length} stretches selected`), h("span", null, `${fmt(bases.length)} bp`));
+      if (aa !== null) left.push(h("span", null, `${fmt(aa)} aa`));
+      left.push(h("span", null, `GC ${gcPercent(bases).toFixed(1)}%`));
     } else if (range) {
       let label = "Selection";
       if (focus?.kind === "feature") {
@@ -686,9 +690,10 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
       left.push(
         h("span", { class: "sv-status-strong" }, label),
         h("span", { class: "sv-mono" }, fmtRange(range.start + 1, range.end + 1)),
-        h("span", null, `${fmt(len)} bp`),
-        h("span", null, `GC ${gcPercent(bases).toFixed(1)}%`)
+        h("span", null, `${fmt(len)} bp`)
       );
+      if (aa !== null) left.push(h("span", null, `${fmt(aa)} aa`));
+      left.push(h("span", null, `GC ${gcPercent(bases).toFixed(1)}%`));
       if (tm !== null) left.push(h("span", { class: "sv-status-tm" }, `Tm ${tm}`));
     } else {
       left.push(h("span", null, `Cursor ${fmt(caret)}`), h("span", { class: "sv-dim" }, n ? "Type to insert bases on the Sequence tab" : "Empty sequence"));
@@ -988,13 +993,15 @@ export async function openDocument(initialPath: string | null, host: DocHost, ma
     settings = next;
     if (next.labelSize !== prev.labelSize && next.labelSize !== ctx.options.labelSize) opts.set({ labelSize: next.labelSize });
     if (next.sequenceCase !== ctx.options.caseMode) opts.set({ caseMode: next.sequenceCase });
+    const tmChanged = JSON.stringify(next.tm) !== JSON.stringify(prev.tm);
+    const amberChanged = next.amberAsQ !== prev.amberAsQ;
     // Reading TAG as Q changes ORFs and every translation, so views redraw.
-    if (JSON.stringify(next.orfs) !== JSON.stringify(prev.orfs) || next.amberAsQ !== prev.amberAsQ) opts.set({ orfOptions: orfOptions(next) });
-    if (JSON.stringify(next.tm) !== JSON.stringify(prev.tm)) {
+    if (JSON.stringify(next.orfs) !== JSON.stringify(prev.orfs) || amberChanged) opts.set({ orfOptions: orfOptions(next) });
+    if (tmChanged) {
       // Every view that shows a Tm redraws with the new method.
       opts.set({});
-      refreshStatus();
     }
+    if (tmChanged || amberChanged) refreshStatus();
     reads.applySettings(next, readsVisible());
     readsView.refresh();
     if (tab === "info") infoPanel.render();

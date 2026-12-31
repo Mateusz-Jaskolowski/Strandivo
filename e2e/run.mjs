@@ -502,7 +502,7 @@ async function checkCodonInspector(s) {
     if (at < 0 || list.length < 5) return null;
     const start = Math.max(0, Math.min(at - 2, list.length - 5));
     const slice = list.slice(start, start + 5);
-    const aa = slice.map(idx => row.querySelector('.sv-codon[data-id="' + arguments[0] + '"][data-codon-index="' + idx + '"]')?.textContent?.trim() ?? '').join('');
+    const aa = slice.map(idx => (row.querySelector('.sv-codon[data-id="' + arguments[0] + '"][data-codon-index="' + idx + '"]')?.getAttribute('title') ?? '')[0] ?? '').join('');
     return { from: slice[0], to: slice[4], aa };`, ampId);
   check("A contiguous 5-codon stretch around AmpR W163 fits on one row", !!span && span.aa.length === 5, JSON.stringify(span));
   if (!span) return;

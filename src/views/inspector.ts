@@ -582,7 +582,7 @@ export class Inspector {
       {
         actions: [copy],
         summary: p.mass !== null ? kilodaltons(p.mass) : undefined,
-        keep: notes
+        keep: [context, ...notes]
       },
       context,
       this.proteinFacts(p),

@@ -502,14 +502,15 @@ async function checkCodonInspector(s) {
     if (at < 0 || list.length < 5) return null;
     const start = Math.max(0, Math.min(at - 2, list.length - 5));
     const slice = list.slice(start, start + 5);
-    return { from: slice[0], to: slice[4] };`, ampId);
-  check("A contiguous 5-codon stretch around AmpR W163 fits on one row", !!span, JSON.stringify(span));
+    const aa = slice.map(idx => row.querySelector('.sv-codon[data-id="' + arguments[0] + '"][data-codon-index="' + idx + '"]')?.textContent?.trim() ?? '').join('');
+    return { from: slice[0], to: slice[4], aa };`, ampId);
+  check("A contiguous 5-codon stretch around AmpR W163 fits on one row", !!span && span.aa.length === 5, JSON.stringify(span));
   if (!span) return;
   const hit = idx => `.sv-seq .sv-codon[data-id="${ampId}"][data-codon-index="${idx}"]`;
   await s.click(hit(span.from));
   const points = await s.exec("return arguments[0].map(css => { const r = document.querySelector(css).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });", [hit(span.from), hit(span.to)]);
   await s.drag(points[0], points[1]);
-  await s.waitFor("document.querySelector('.sv-inspector [data-section=\"protein\"]')?.textContent.includes('M⁻¹ cm⁻¹')", 3000);
+  await s.waitFor(`(document.querySelector('.sv-inspector .sv-insp-head')?.textContent || '').includes('5 aa') && (document.querySelector('.sv-inspector [data-section="protein"]')?.textContent || '').includes('AmpR · residues ${span.from}–${span.to}') && (document.querySelector('.sv-inspector [data-section="protein"]')?.textContent || '').includes('M⁻¹ cm⁻¹')`, 3000);
   const dragged = await inspectorSelection(s);
   const lenIdx = dragged.headFacts.findIndex(([k]) => k === "Length");
   check(
@@ -528,7 +529,7 @@ async function checkCodonInspector(s) {
   const copiedProtein = await s.exec(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.__aaCopied = text; } } });
     Array.from(document.querySelectorAll('.sv-inspector [data-section="protein"] button')).find(b => b.textContent.trim() === 'Copy protein')?.click();
     const out = window.__aaCopied; delete navigator.clipboard; delete window.__aaCopied; return out;`);
-  check("Copy protein in the Selection inspector copies the selected amino acids", typeof copiedProtein === "string" && copiedProtein.length === 5 && copiedProtein.includes("W"), String(copiedProtein));
+  check("Copy protein in the Selection inspector copies the selected amino acids", copiedProtein === span.aa, `${String(copiedProtein)} vs ${span.aa}`);
   // Separate Ctrl/⌘-picked codons show Amino acids in the header, without a polypeptide Protein section.
   await s.click(hit(span.from));
   await s.modifiedClick(hit(span.to), [CTRL]);

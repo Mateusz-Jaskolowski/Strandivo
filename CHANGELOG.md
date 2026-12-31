@@ -16,92 +16,89 @@ with Unreleased's notes and leaves them where they are.
 
 ## Unreleased
 
+Settings now opens at the tab you last used, and you can opt in to preview updates.
+A second Save includes edits made during the first, and you can undo lab field edits in Info.
+The Reads tab keeps your groups when you reopen a check and shows which differences
+lack a quality score.
+
+- **Settings in tabs.** Settings remembers the last tab you used. Links from Info and
+  Reads go straight to the relevant tab.
+- **Preview updates.** On desktop, turn on Include preview updates in Settings → Updates
+  and privacy to see release candidates. Each preview links to its notes on GitHub. You
+  choose when to install it. Turning previews off keeps your installed version until a
+  newer release is available.
+- **Saving your work.** If you edit a file while it’s saving, press Save again to
+  include the new edits. If you choose Save when closing a file and keep editing, the
+  tab stays open. On desktop, a failed write or sync leaves the previous document or
+  image in place. Saving skips temporary files from earlier attempts.
 - **Desktop file access.** Only the main window can read and save documents directly.
   The primer and enzyme libraries import and export through the system file picker.
-- **Read quality.** Reads and clones now show which differences lack a quality
-  score. Copied summaries count scored and unscored differences separately.
-- **Primer checks.** When a primer matches both strands at the same location, the
-  checks now show one location and identify both strands.
-- **Primer search.** Primers with ambiguous bases such as N now keep their full length
-  in searches. You can review possible matches separately from definite ones.
-- **U in imported sequences.** Find, cut sites, primer searches, DNA melting temperatures
-  and translations now read U as T on both strands. Saving keeps the original U.
-- **Preview updates.** Turn on Include preview updates in Settings → Updates and privacy
-  to be offered each release candidate through the app's own updates, then the release
-  itself. Previews are labelled, their notes are on GitHub, and they install the same
-  way, only when you choose. Turning it off keeps the version you have until the next
-  release.
+- Saving a PDF skips temporary files left by an interrupted export. If another app has
+  the PDF open, Windows users now see what to try before the system error.
+- **Opening files.** Home retries unreadable files on refresh. If a folder is
+  unavailable, its last file list stays visible and is marked as cached. You can review
+  warnings in the file’s tab, including any feature positions corrected on opening.
+- In a browser, a new upload no longer inherits a previous upload’s map rotation or
+  hides the offer to look for features because you dismissed it on another file.
 - Send feedback now checks your reply address for invisible control characters.
-- Primer checks respond faster when the same stretch of a 5′ tail appears many
-  times in the sequence.
-- Click outside a primer dialog to close it. After you change a field, the dialog
-  stays open so you can finish the edit.
 - On circular maps and in exported images, a feature’s name sits on its longest
   continuous part or outside the circle, so letters no longer disappear over gaps.
-- After Select All, reverse-complementing a plasmid now keeps features and primers
-  that cross the origin on the correct bases.
-- Editing the start or end of a feature that crosses the origin keeps its parts
-  separate. If the new position would lose a part, the inspector explains why.
-- GenBank files that mark each part of a reverse-strand feature separately now open
-  with the parts in the correct order, even across the origin.
-- Detect features now asks you to search again if an edit or Undo makes the
-  suggestions out of date before you add them.
-- In a browser, a new upload no longer inherits a previous upload’s map rotation
-  or hides the offer to look for features because you dismissed it on another file.
-- **Settings in tabs.** Settings is split into General, Maps and sequences, Primers,
-  Sequencing, Plasmid info, and Updates and privacy, so each kind of setting is one click
-  away instead of down a long page. It opens at the tab you used last, and the links to a
-  setting from the Info and Reads tabs open the tab that has it.
-- Reads now catches frameshifts between adjoining coding features even when the
-  first starts with a partial codon. Variable regions can also share a reading
-  frame across the origin of a circular sequence.
-- When the reference is longer than 250,000 bases, an insertion or deletion
-  no longer shifts the peaks used to check for mixed clones.
-- Error messages and other notices move out of the way of the buttons at the bottom
-  of a dialog.
-- In the Digest dialog, the cursor stays where you type when you search for an enzyme.
-- Simulate cloning now shows how many bases the pieces share and counts them once
-  in the product length.
-- Home retries files it couldn’t read the next time it refreshes. If a folder is
-  unavailable, its last file list stays visible and is marked as cached.
-- On desktop, saving a document or image leaves files from earlier save attempts
-  untouched. If writing or syncing the new file fails, the previous version stays in place.
-- Saving a PDF skips temporary files left by an interrupted export. If another app
-  has the PDF open, Windows users now see what to try before the system error.
-- When Strandivo opens a file with warnings, you can review them in its tab,
-  including any feature positions the file reader corrected.
-- Undo and Redo now work for lab fields in Info. Recording a sequencing result
-  updates all three verification fields in one step.
-- If you edit a file while it’s saving, pressing Save again now saves those edits too.
-  Closing the file with Save keeps it open if you make more changes during the save.
-- After you delete a feature or primer with the keyboard, the message now explains
-  that pressing Delete again previews the change to the bases.
-- Click an amino acid and choose Select CDS to select its feature. Delete feature
-  is now at the top of the inspector and keeps the sequence intact.
+- **Features across the origin.** After Select All, reverse-complementing a plasmid
+  keeps features and primers on the correct bases. Editing a feature’s ends preserves
+  its separate parts or explains why the edit would lose one. GenBank files with
+  individually marked reverse-strand parts open in the correct order.
 - When a feature spans the whole plasmid, the inspector now lists features, primers and
   cut sites that cross its starting point. Deleting the whole plasmid now warns that
   features crossing the origin will be removed.
-- In the Clones table and its copied results, bases outside a variable region’s
-  pattern now keep their reference positions after an insertion or deletion.
-  Inserted bases are numbered within the insertion.
-- If a comparison exceeds the memory limit, Strandivo marks the read as incomplete
-  or tells you that the feature search could not finish.
-- Long repeats that match exactly no longer appear as a large deletion and insertion.
-  If a stretch is too large to align reliably, Strandivo flags the read and leaves
-  it out of the consensus.
-- After you change read quality, trimming or amber suppression, only the visible
-  Reads tab updates right away. Other files wait until you open Reads.
-- Reads now updates after an edit or Undo while the tab is open. Info hides the
-  previous results until the reads align again.
-- Closing a file while reads are loading or aligning stops late errors and keeps the
-  old tab from overwriting the reads remembered for a reopened file.
-- If a set of reads is too large to send for alignment, Strandivo explains the
-  limit and keeps the reads so you can retry with fewer of them.
-- If alignment fails after regrouping reads, you can retry with your groups intact.
-  The Reads tab shows the error and clears the previous results.
-- Design primers responds faster on sequences with many repeats.
-- When several reads come from one file, reopening a check or the original document
-  now keeps your groups and read order. Reads you removed stay out.
+- Detect features now asks you to search again if an edit or Undo makes the suggestions
+  out of date before you add them.
+- **Deleting a feature.** Click an amino acid and choose Select CDS to select its
+  feature. Delete feature at the top of the inspector keeps the sequence intact. After
+  you delete a feature or primer with the keyboard, the message explains that pressing
+  Delete again previews the change to the bases.
+- Undo and Redo now work for lab fields in Info. Recording a sequencing result updates
+  all three verification fields in one step.
+- **U in imported sequences.** Find, cut sites, primer searches, DNA melting
+  temperatures and translations now read U as T on both strands. Saving keeps the
+  original U.
+- The cursor stays where you type when you search for an enzyme in Digest.
+- Simulate cloning shows how many bases the pieces share and counts them once in the product
+  length.
+- **Primer matches.** Searches keep the full length of primers with ambiguous bases such
+  as N. You can review possible matches separately from definite ones. When a primer
+  matches both strands at the same location, the checks show one location and identify
+  both strands.
+- Design primers responds faster on sequences with many repeats. Primer checks are also
+  faster when the same stretch of a 5′ tail appears many times.
+- Click outside an untouched primer dialog to close it. After you change a field, the
+  dialog stays open. Error messages and other notices move clear of the buttons at the
+  bottom of dialogs.
+- **Read quality.** Reads and clones now show which differences lack a quality score.
+  Copied summaries count scored and unscored differences separately.
+- **Read groups.** When several reads come from one file, reopening a check or the
+  original document keeps your groups and read order. Removed reads stay out. If
+  alignment fails after regrouping, Reads clears the old results and lets you retry with
+  your groups intact.
+- **Keeping results current.** Reads updates after an edit or Undo. Info hides old
+  results until the reads align again. When you change read quality, trimming or amber
+  suppression, only the visible Reads tab updates immediately. Other files wait until
+  you open Reads. If you close and reopen a file, work from the old tab can no longer
+  show errors or overwrite the reads saved for that file.
+- Reads now catches frameshifts between adjoining coding features even when the first
+  starts with a partial codon. Variable regions can also share a reading frame across
+  the origin of a circular sequence.
+- In the Clones table and its copied results, bases outside a variable region’s pattern
+  now keep their reference positions after an insertion or deletion. Inserted bases are
+  numbered within the insertion.
+- When the reference is longer than 250,000 bases, an insertion or deletion no longer
+  shifts the peaks used to check for mixed clones.
+- Long repeats that match exactly no longer appear as a large deletion and insertion. If
+  a stretch is too large to align reliably, Strandivo flags the read and leaves it out
+  of the consensus.
+- **Large comparisons.** If a comparison exceeds the memory limit, Strandivo marks the
+  read as incomplete or reports that the feature search could not finish. If a set of
+  reads is too large to send for alignment, you can retry with fewer reads without
+  loading them again.
 
 ## 0.6.0
 

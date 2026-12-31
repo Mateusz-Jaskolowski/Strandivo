@@ -14,6 +14,7 @@ import { nameToKeep } from "./sequenceName.ts";
 import { designOf, formatDesign, VARIABLE_QUALIFIER } from "./variable.ts";
 import { regionsOf, withRegions, type ProteinRegion } from "./regions.ts";
 import { readFeatureTables } from "./genbankQualifiers.ts";
+import { buildDuplicatePrimer } from "./primerDuplicate.ts";
 import { protein } from "../doc/analysis.ts";
 import { basesIn, deleteRange, featureBases, insertBases, linearize, reverseComplement, reverseComplementRange, reverseEnd, setOrigin, topStrandLength, withSpan, withTopology, type Range, type SeqData, type SeqFeature, type SeqPrimer, type Strand } from "./seqdata.ts";
 import { cutsFor, fragmentDigest, wholeFragment, type Fragment } from "./cloning.ts";
@@ -1228,4 +1229,47 @@ test("duplicated primers sharing identical coordinates and bases survive GenBank
       note: p.notes.note
     }))
   );
+});
+
+test("buildDuplicatePrimer preserves imported multipart locations and custom qualifiers across GenBank save and reopen", async () => {
+  const sequence = synthetic(180);
+  const input = `LOCUS       multi_primer             180 bp    DNA     linear   UNK 01-JAN-2026
+FEATURES             Location/Qualifiers
+     primer_bind     join(11..20,31..40)
+                     /label="Split-F"
+                     /note="Original note"
+                     /custom_tag="plate-A1"
+ORIGIN
+        1 ${sequence.slice(0, 60).toLowerCase()}
+       61 ${sequence.slice(60, 120).toLowerCase()}
+      121 ${sequence.slice(120, 180).toLowerCase()}
+//
+`;
+  const loaded = await reopen(input);
+  const orig = loaded.data.primers[0];
+  assert.ok(orig);
+  const dup = buildDuplicatePrimer(
+    orig,
+    {
+      name: "Split-F copy",
+      bases: orig.bases,
+      savedSite: { start: orig.start, end: orig.end, strand: orig.strand },
+      note: "Duplicate note",
+      color: "#6CC2B0"
+    },
+    loaded.data.primers.map(p => p.name)
+  );
+  assert.notEqual(dup.id, orig.id);
+  const saved = save(loaded, { ...loaded.data, primers: [orig, dup] });
+  assert.deepEqual(locationsIn(saved), [
+    ["primer_bind", "join(11..20,31..40)"],
+    ["primer_bind", "join(11..20,31..40)"]
+  ]);
+  const again = await reopen(saved);
+  assert.equal(again.data.primers.length, 2);
+  assert.deepEqual(again.data.primers[0].notes.custom_tag, ["plate-A1"]);
+  assert.deepEqual(again.data.primers[1].notes.custom_tag, ["plate-A1"]);
+  assert.deepEqual(again.data.primers[0].notes.note, ["Original note"]);
+  assert.deepEqual(again.data.primers[1].notes.note, ["Duplicate note"]);
+  assert.equal(again.data.primers[1].color?.toUpperCase(), "#6CC2B0");
 });

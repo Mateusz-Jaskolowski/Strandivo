@@ -547,7 +547,8 @@ export function openPrimerDialog(ctx: DocContext, opts: PrimerDialogMode) {
 
   const renderLibraryRow = () => {
     const b = cleanBases(bases);
-    const effName = name.trim() || (editing ? editing.name : duplicating ? `${duplicating.name} copy` : `Primer ${ctx.store.data.primers.length + 1}`);
+    const rawName = name.trim() || (editing ? editing.name : duplicating ? `${duplicating.name} copy` : `Primer ${ctx.store.data.primers.length + 1}`);
+    const effName = editing ? rawName : uniqueName(rawName, ctx.store.data.primers.map(p => p.name));
     if (!b) {
       libCheckbox.disabled = true;
       libCheckbox.checked = false;

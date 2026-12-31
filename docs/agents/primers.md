@@ -61,6 +61,12 @@ and CI checks that they exist.
   the note says how many with Show all; a pair with an unknown Tm always shows. The
   difference is compared as the list rounds it, so a pair shown 5.0 °C apart is within
   5 °C. The PCR product dialog's warning keeps the fixed `TM_APART`, as it judges one pair.
+  Each pair also carries its cross-dimer and forward/reverse self-dimer lengths (from
+  `crossDimer`, `threePrimeComplementarity` and `DIMER_BASES` in `src/lib/primers.ts`);
+  `pairDimerLabel`, `hasDimerIssue` and `pairDimerWarnings` in `src/lib/primerPairs.ts`
+  feed the Pairs table's Dimers column, the inspector's Pairs list, and the PCR product
+  dialog (and printable PCR plan) so all three surface the same cross- and self-dimer
+  warnings.
   The dialog also says where to anneal, in whole degrees as NEB's calculator shows it
   (`annealingTemp`), and gives a cycling program (`src/lib/pcrProgram.ts`) for the
   polymerase picked there (AGENTS.md says why it has its own menu). With 5′ tails whose

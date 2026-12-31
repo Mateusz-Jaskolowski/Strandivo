@@ -13,7 +13,7 @@ import { documentPrimerPairs, featureStyles, primerAlignment, primerColors } fro
 import type { DocContext } from "../doc/context.ts";
 import { primerReport, tmLabel, type PrimerReport } from "../lib/primers.ts";
 import { DEFAULT_SORT, matchesFilter, nextSort, parseSort, primerNote, shortTail, sortRows, type ExportRow, type PrimerRow, type Sort, type SortKey } from "../lib/primerTable.ts";
-import { overTmLimit, parseTmLimit, TM_APART, TM_APART_MAX, withinTmLimit, type PrimerPair } from "../lib/primerPairs.ts";
+import { overTmLimit, pairDimerLabel, pairDimerWarnings, parseTmLimit, TM_APART, TM_APART_MAX, withinTmLimit, type PrimerPair } from "../lib/primerPairs.ts";
 import { extendPick, NO_PICKS, prunePicks, togglePick, type Picks } from "../lib/picks.ts";
 import { primerLibrary } from "../primerLibrary.ts";
 import { confirmDialog, showContextMenu } from "../platform.ts";
@@ -405,6 +405,7 @@ export class PrimersView {
     const cell = (p: SeqPrimer) => h("td", { class: "sv-td-name" }, primerIcon(p.strand, primerColors(p).color), p.name);
     const body = pairs.map(pair => {
       const apart = pair.tmApart;
+      const dimer = pairDimerLabel(pair);
       return h(
         "tr",
         {
@@ -419,7 +420,14 @@ export class PrimersView {
           { class: `sv-num${overTmLimit(pair, this.tmLimit) ? " sv-text-warn" : ""}`, title: overTmLimit(pair, this.tmLimit) ? `More than ${limit} apart` : null },
           apart === null ? "—" : `${apart.toFixed(1)} °C`
         ),
-        h("td", { class: "sv-dim sv-mono sv-td-binds" }, `${pair.tmForward === null ? "—" : pair.tmForward.toFixed(1)} / ${pair.tmReverse === null ? "—" : pair.tmReverse.toFixed(1)} °C`)
+        h("td", { class: "sv-dim sv-mono sv-td-binds" }, `${pair.tmForward === null ? "—" : pair.tmForward.toFixed(1)} / ${pair.tmReverse === null ? "—" : pair.tmReverse.toFixed(1)} °C`),
+        dimer
+          ? h(
+              "td",
+              { class: "sv-td-dimer sv-text-warn", title: pairDimerWarnings(pair.forward, pair.reverse).join(" ") },
+              h("span", { class: "sv-dimer-warn" }, iconSvg("warn", 13), dimer)
+            )
+          : h("td", { class: "sv-td-dimer sv-dim" }, "—")
       );
     });
     const head = [
@@ -427,7 +435,8 @@ export class PrimersView {
       h("th", { scope: "col" }, "Reverse"),
       h("th", { scope: "col", class: "sv-num" }, "Product"),
       h("th", { scope: "col", class: "sv-num" }, "Tm apart"),
-      h("th", { scope: "col" }, "Tm each")
+      h("th", { scope: "col" }, "Tm each"),
+      h("th", { scope: "col" }, "Dimers")
     ];
     this.table.replaceChildren(h("table", { class: "sv-table sv-primer-table" }, h("thead", null, h("tr", null, head)), h("tbody", null, body)));
   }

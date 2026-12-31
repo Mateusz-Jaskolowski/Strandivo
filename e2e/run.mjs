@@ -1928,6 +1928,78 @@ async function main() {
     check("Show all lists them again, marked", await s.waitFor(`document.querySelectorAll('.sv-primer-table tbody tr').length === ${allPairs} && document.querySelectorAll('.sv-primer-table tbody .sv-text-warn').length >= 1`, 3000));
     await s.shot("04c-primer-pairs-tm-limit");
     await s.click("//*[contains(@class,'sv-primers-note')]//button[contains(., 'Hide them')]", "xpath");
+    await setTmLimit(30);
+    await sleep(200);
+    // --- primer dimer warnings: Pairs table, Inspector Pairs list, and PCR product dialog ---
+    await s.exec(`${doc}
+      const rc = bases => [...bases].reverse().map(c => ({ A: 'T', T: 'A', G: 'C', C: 'G' })[c] ?? c).join('');
+      const fBind = s.data.sequence.slice(500, 520).toUpperCase();
+      const rBind = rc(s.data.sequence.slice(900, 920).toUpperCase());
+      const fEnd = fBind.slice(-6);
+      const rEnd = rBind.slice(-6);
+      s.apply({
+        ...s.data,
+        primers: [
+          ...s.data.primers,
+          { id: 'e2e-dimer-f', name: 'Dimer-F', start: 500, end: 519, strand: 1, bases: rc(fEnd) + fBind, notes: {}, raw: {} },
+          { id: 'e2e-dimer-r', name: 'Dimer-R', start: 900, end: 919, strand: -1, bases: rc(fEnd) + rc(rEnd) + rBind, notes: {}, raw: {} }
+        ]
+      }, 'Add dimer pair');`);
+    await s.waitFor("Array.from(document.querySelectorAll('.sv-primer-table tbody tr')).some(r => r.cells[0]?.textContent.trim() === 'Dimer-F' && r.cells[1]?.textContent.trim() === 'Dimer-R')", 5000);
+    const pairDimer = await s.exec(`
+      const heads = Array.from(document.querySelectorAll('.sv-primer-table thead th')).map(th => th.textContent.trim());
+      const row = Array.from(document.querySelectorAll('.sv-primer-table tbody tr')).find(r => r.cells[0]?.textContent.trim() === 'Dimer-F' && r.cells[1]?.textContent.trim() === 'Dimer-R');
+      const cell = row?.cells[5];
+      return {
+        heads,
+        text: cell?.textContent.trim() ?? '',
+        warn: !!cell?.classList.contains('sv-text-warn'),
+        title: cell?.getAttribute('title') ?? ''
+      };`);
+    check(
+      "Primers → Pairs shows a Dimers column with warning label and tooltip",
+      pairDimer.heads[5] === "Dimers" &&
+        pairDimer.warn &&
+        /^Cross \d+ · self \d+ bp$/.test(pairDimer.text) &&
+        /pair with each other over \d+ bases/.test(pairDimer.title) &&
+        /Dimer-F's 3′ end pairs with itself over \d+ bases/.test(pairDimer.title) &&
+        /Dimer-R's 3′ end pairs with itself over \d+ bases/.test(pairDimer.title),
+      JSON.stringify(pairDimer)
+    );
+    // Select Dimer-F and verify Inspector → Pairs shows the dimer badge and tooltip.
+    await s.exec(`${doc} const p = s.data.primers.find(x => x.id === 'e2e-dimer-f'); s.selectRange({ start: p.start, end: p.end }, { kind: 'primer', id: p.id });`);
+    await s.waitFor("Array.from(document.querySelectorAll('.sv-inspector .sv-pair-row')).some(b => /Dimer-R/.test(b.textContent))", 5000);
+    const inspPairDimer = await s.exec(`
+      const row = Array.from(document.querySelectorAll('.sv-inspector .sv-pair-row')).find(b => /Dimer-R/.test(b.textContent));
+      const badge = row?.querySelector('.sv-dimer-warn.sv-text-warn');
+      return {
+        badgeText: badge?.textContent.trim() ?? '',
+        hasIcon: !!badge?.querySelector('svg'),
+        title: row?.getAttribute('title') ?? ''
+      };`);
+    check(
+      "Inspector → Pairs shows a compact dimer badge and full tooltip",
+      /^Cross \d+ · self \d+ bp$/.test(inspPairDimer.badgeText) &&
+        inspPairDimer.hasIcon &&
+        /pair with each other over \d+ bases/.test(inspPairDimer.title) &&
+        /Dimer-F's 3′ end pairs with itself over \d+ bases/.test(inspPairDimer.title) &&
+        /Dimer-R's 3′ end pairs with itself over \d+ bases/.test(inspPairDimer.title),
+      JSON.stringify(inspPairDimer)
+    );
+    // Clicking the pair row opens the PCR product dialog showing both cross-dimer and self-dimer warnings.
+    await s.exec("Array.from(document.querySelectorAll('.sv-inspector .sv-pair-row')).find(b => /Dimer-R/.test(b.textContent)).click();");
+    await s.waitFor("document.querySelector('.sv-dialog [data-product-length]')", 5000);
+    const pcrDimerText = await s.exec("return document.querySelector('.sv-pcr-result')?.textContent ?? '';");
+    check(
+      "PCR product dialog warns on both cross-dimer and self-dimers",
+      /The two primers' 3′ ends pair with each other over \d+ bases, so they may make primer dimer\./.test(pcrDimerText) &&
+        /Dimer-F's 3′ end pairs with itself over \d+ bases\./.test(pcrDimerText) &&
+        /Dimer-R's 3′ end pairs with itself over \d+ bases\./.test(pcrDimerText),
+      pcrDimerText.slice(0, 500)
+    );
+    await s.press(ESCAPE);
+    await s.waitFor("!document.querySelector('.sv-dialog')", 3000);
+    await s.exec(`${doc} s.undo();`);
     await setTmLimit(5);
     await sleep(200);
     await s.click("//*[contains(@class,'sv-primers')]//*[contains(@class,'sv-segmented')]//button[normalize-space(text())='List']", "xpath");

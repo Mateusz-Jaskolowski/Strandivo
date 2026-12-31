@@ -3063,6 +3063,15 @@
 .sv-td-binds {
   font-size: 11.5px;
 }
+.sv-td-dimer {
+  white-space: nowrap;
+}
+.sv-dimer-warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
 /* A note is cut short rather than given a column of its own width; the cell's title has
    all of it. Cells ignore max-width, so the text is cut inside a block (as the bases are). */
 .sv-primer-table .sv-td-notes {
@@ -5660,8 +5669,13 @@ text.sv-figure-pick.sv-selected { fill: var(--accent-text); }
   overflow-x: auto;
 }
 .sv-pair-row {
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 8px;
+  gap: 2px 8px;
+  padding-block: 4px;
+}
+.sv-pair-meta {
+  margin-left: auto;
 }
 .sv-pair-partner {
   display: inline-flex;

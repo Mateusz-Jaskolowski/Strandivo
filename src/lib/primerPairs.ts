@@ -8,6 +8,7 @@
 // No DOM here, so it is unit-tested.
 
 import { MAX_PRODUCT, pcrProduct } from "./pcr.ts";
+import { crossDimer, DIMER_BASES, threePrimeComplementarity } from "./primers.ts";
 import type { SeqPrimer } from "./seqdata.ts";
 
 export interface PairInput {
@@ -25,6 +26,49 @@ export interface PrimerPair {
   tmReverse: number | null;
   /** How far apart the two Tms are, or null if either is unknown. */
   tmApart: number | null;
+  /** Longest 3′ complementarity between the two primers (`crossDimer`). */
+  crossDimer: number;
+  /** Longest 3′ self-complementarity of the forward primer. */
+  selfDimerForward: number;
+  /** Longest 3′ self-complementarity of the reverse primer. */
+  selfDimerReverse: number;
+}
+
+/** Dimer metrics of a primer pair, for status checks and compact labels. */
+export type PairDimerMetrics = Pick<PrimerPair, "crossDimer" | "selfDimerForward" | "selfDimerReverse">;
+
+/** Whether a pair has a cross-dimer or self-dimer of at least `DIMER_BASES` bases. */
+export function hasDimerIssue(pair: PairDimerMetrics): boolean {
+  return pair.crossDimer >= DIMER_BASES || pair.selfDimerForward >= DIMER_BASES || pair.selfDimerReverse >= DIMER_BASES;
+}
+
+/** Concise label for a pair's dimer warnings, or null when there are none. */
+export function pairDimerLabel(pair: PairDimerMetrics): string | null {
+  const cross = pair.crossDimer >= DIMER_BASES;
+  const maxSelf = Math.max(pair.selfDimerForward, pair.selfDimerReverse);
+  const self = maxSelf >= DIMER_BASES;
+  if (cross && self) return `Cross ${pair.crossDimer} · self ${maxSelf} bp`;
+  if (cross) return `Cross ${pair.crossDimer} bp`;
+  if (self) return `Self ${maxSelf} bp`;
+  return null;
+}
+
+/** Warning sentences for any cross-dimer or self-dimer on two primers. */
+export function pairDimerWarnings(forward: { name: string; bases: string }, reverse: { name: string; bases: string }): string[] {
+  const warnings: string[] = [];
+  const cross = crossDimer(forward.bases, reverse.bases);
+  if (cross >= DIMER_BASES) {
+    warnings.push(`The two primers' 3′ ends pair with each other over ${cross} bases, so they may make primer dimer.`);
+  }
+  const selfF = threePrimeComplementarity(forward.bases, forward.bases);
+  if (selfF >= DIMER_BASES) {
+    warnings.push(`${forward.name}'s 3′ end pairs with itself over ${selfF} bases.`);
+  }
+  const selfR = threePrimeComplementarity(reverse.bases, reverse.bases);
+  if (selfR >= DIMER_BASES) {
+    warnings.push(`${reverse.name}'s 3′ end pairs with itself over ${selfR} bases.`);
+  }
+  return warnings;
 }
 
 /** From this far apart the two Tms are worth a warning, as the PCR product dialog says. */
@@ -39,9 +83,13 @@ export function primerPairs(inputs: PairInput[], sequence: string, circular: boo
   const out: PrimerPair[] = [];
   const n = sequence.length;
   const forwards = inputs.filter(x => x.primer.strand === 1);
-  const reverses = inputs.filter(x => x.primer.strand === -1);
+  const reverses = inputs.filter(x => x.primer.strand === -1).map(r => ({
+    ...r,
+    selfDimer: threePrimeComplementarity(r.primer.bases, r.primer.bases)
+  }));
   const siteSpan = (p: SeqPrimer) => (circular ? ((((p.end - p.start) % n) + n) % n) + 1 : p.end - p.start + 1);
   for (const f of forwards) {
+    const selfDimerForward = threePrimeComplementarity(f.primer.bases, f.primer.bases);
     for (const r of reverses) {
       // Building every product on a circle costs more than the list is worth, so a pair too
       // far apart is dropped first. A primer shortens the product by the template it skips,
@@ -51,7 +99,17 @@ export function primerPairs(inputs: PairInput[], sequence: string, circular: boo
       const product = pcrProduct(sequence, circular, f.primer, r.primer);
       if (!product || product.length > maxLength) continue;
       const apart = f.tm === null || r.tm === null ? null : Math.abs(f.tm - r.tm);
-      out.push({ forward: f.primer, reverse: r.primer, length: product.length, tmForward: f.tm, tmReverse: r.tm, tmApart: apart });
+      out.push({
+        forward: f.primer,
+        reverse: r.primer,
+        length: product.length,
+        tmForward: f.tm,
+        tmReverse: r.tm,
+        tmApart: apart,
+        crossDimer: crossDimer(f.primer.bases, r.primer.bases),
+        selfDimerForward,
+        selfDimerReverse: r.selfDimer
+      });
     }
   }
   return out.sort((a, b) => a.length - b.length || a.forward.start - b.forward.start);

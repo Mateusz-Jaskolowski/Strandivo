@@ -12,7 +12,13 @@ const UNAMBIGUOUS_TEXT_READ_EXTENSIONS = TEXT_READ_EXTENSIONS.filter(ext => ext 
 
 const IUPAC_DNA = /^[ACGTUNRYKMSWBDHV]+$/i;
 /** TeselaGen's GenBank parser treats 10+ leading whitespace chars as a continuation line, never a keyword. */
-const genbankKeyword = (line: string) => (/^\s{10}/.test(line) ? "" : line.trim().split(/\s+/, 1)[0]);
+function genbankKeyword(line: string): string {
+  if (/^\s{10}/.test(line)) return "";
+  const trimmed = line.trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("/") && trimmed.includes("=")) return trimmed.split("=", 1)[0];
+  return trimmed.split(/\s+/, 1)[0];
+}
 
 export type DropFileKind = "read" | "txt" | "check" | "other";
 export type TxtDropContent = "both" | "read" | "unsupported";
@@ -98,6 +104,7 @@ export function classifyTxtContent(bytes: Uint8Array): TxtDropContent {
         const line = lines[i++];
         const key = genbankKeyword(line);
         if (key === "//") {
+          if (line.trim() !== "//") return "unsupported";
           closed = true;
           break;
         }

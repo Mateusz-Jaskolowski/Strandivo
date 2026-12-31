@@ -99,6 +99,10 @@ test("classifyTxtContent recognizes FASTQ-in-.txt as read-only and rejects unsup
     "unsupported"
   );
   assert.equal(
+    classifyTxtContent(bytesOf("LOCUS       s1 4 bp DNA linear\nORIGIN\n        1 acgt\n// note=x\nLOCUS       s2 4 bp DNA linear\nORIGIN\n        1 ggcc\n//\n")),
+    "unsupported"
+  );
+  assert.equal(
     classifyTxtContent(bytesOf("LOCUS       sample 4 bp DNA linear\n          ORIGIN\n        1 acgt\n//\n")),
     "unsupported"
   );

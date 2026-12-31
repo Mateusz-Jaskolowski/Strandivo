@@ -280,6 +280,13 @@ const addTouching = `${doc} const lac = s.data.features.find(f => f.name === "la
   s.apply({ ...s.data, features: [...s.data.features, { id: "e2e-touch", name: "lac promoter", type: "promoter", start: lac.end + 1, end: lac.end + 31, strand: -1, notes: {}, raw: {} }] }, "Add feature");
   return lac.id;`;
 
+const statusParts = s => s.exec("return Array.from(document.querySelectorAll('.sv-status-left span')).map(x => x.textContent);");
+const hasAaNextToBp = (parts, bp, aa, { tm = false } = {}) => {
+  const i = parts.indexOf(`${bp} bp`);
+  return i >= 0 && parts[i + 1] === `${aa} aa` && parts.some(p => /^GC [\d.]+%$/.test(p)) && (!tm || parts.some(p => /^Tm /.test(p)));
+};
+const hasBpWithoutAa = parts => parts.some(p => /^[\d,]+ bp$/.test(p)) && !parts.some(p => /^[\d,]+ aa$/.test(p));
+
 /**
  * Exercise real clicks: a codon is plain DNA, while its name and double-click select the CDS.
  * A double-click on its amino acids opens nothing, as they are clicked to pick codons.
@@ -289,21 +296,27 @@ async function checkCodonClicks(s, root, label) {
     const el = document.querySelector(arguments[0] + ' .sv-codon');
     if (!el) return null;
     const f = s.data.features.find(f => f.id === el.dataset.id);
-    return { id: f.id, start: Number(el.dataset.codonStart), end: Number(el.dataset.codonEnd), featureStart: f.start, featureEnd: f.end, length: s.length };`, root);
+    return { id: f.id, start: Number(el.dataset.codonStart), end: Number(el.dataset.codonEnd), stop: el.title.startsWith("*"), featureStart: f.start, featureEnd: f.end, length: s.length };`, root);
   check(`${label}: amino acids have codon hit areas`, !!c);
   if (!c) return;
   const hit = `${root} .sv-codon[data-id="${c.id}"][data-codon-start="${c.start}"]`;
   const selected = () => s.exec(`${doc} return { range: s.selection.range, focus: s.selection.focus };`);
   await s.click(hit);
   const single = await selected();
+  const singleStatus = await statusParts(s);
   check(`${label}: one click selects the codon's three bases without selecting the feature`, single.range?.start === c.start && single.range?.end === c.end && !single.focus && (c.end - c.start + c.length) % c.length === 2, JSON.stringify(single));
+  check(`${label}: one click shows the amino-acid count next to bp in the status bar`, hasAaNextToBp(singleStatus, 3, c.stop ? 0 : 1), JSON.stringify(singleStatus));
   await s.doubleClick(hit);
   const double = { ...await selected(), dialog: await s.exec("return !!document.querySelector('.sv-dialog');") };
+  const doubleStatus = await statusParts(s);
   check(`${label}: a double-click selects the whole feature and opens nothing`, double.range?.start === c.featureStart && double.range?.end === c.featureEnd && double.focus?.id === c.id && !double.dialog, JSON.stringify(double));
+  check(`${label}: whole-feature double-click shows bp without aa`, hasBpWithoutAa(doubleStatus), JSON.stringify(doubleStatus));
   await s.click(hit);
   await s.click(`${root} [data-id="${c.id}"] .sv-feature-caption, ${root} .sv-feature-caption[data-id="${c.id}"]`);
   const caption = await selected();
+  const captionStatus = await statusParts(s);
   check(`${label}: clicking the feature name selects the whole feature`, caption.range?.start === c.featureStart && caption.range?.end === c.featureEnd && caption.focus?.id === c.id, JSON.stringify(caption));
+  check(`${label}: whole-feature caption click shows bp without aa`, hasBpWithoutAa(captionStatus), JSON.stringify(captionStatus));
 }
 
 async function checkCodonEdges(s) {
@@ -338,12 +351,13 @@ async function checkCodonGestures(s, root, label) {
     for (const el of els.filter(e => e.dataset.id === id)) {
       const row = el.closest('.sv-row, .sv-ctx-row');
       const group = groups.get(row) || [];
-      group.push({ id, index: Number(el.dataset.codonIndex) }); groups.set(row, group);
+      group.push({ id, index: Number(el.dataset.codonIndex), stop: el.title.startsWith("*") }); groups.set(row, group);
     }
     const group = [...groups.values()].find(g => g.length >= 5);
     return group?.sort((a, b) => a.index - b.index).slice(0, 5);`, root);
   check(`${label}: a row has enough residues to check gestures`, !!refs);
   if (!refs) return;
+  const aaFor = indices => indices.filter(i => !refs.find(r => r.index === i)?.stop).length;
   const hit = i => `${root} .sv-codon[data-id="${refs[i].id}"][data-codon-index="${refs[i].index}"]`;
   const state = () => s.exec(`${doc} return { picks: s.selection.codons?.picks.map(p => p.index).sort((a,b) => a-b), range: s.selection.range, ranges: s.selection.ranges, marked: document.querySelectorAll(arguments[0] + ' .sv-codon-selected').length };`, root);
   const drag = async (from, to) => {
@@ -354,19 +368,64 @@ async function checkCodonGestures(s, root, label) {
   for (const [from, to] of [[0, 4], [4, 0]]) {
     await drag(from, to);
     const selected = await state();
+    const dragStatus = await statusParts(s);
     check(`${label}: dragging ${from < to ? 'forward' : 'backward'} selects complete codons`, JSON.stringify(selected.picks) === JSON.stringify(refs.map(p => p.index)) && selected.marked === 5, JSON.stringify(selected));
+    check(`${label}: dragging ${from < to ? 'forward' : 'backward'} shows aa next to bp, GC and Tm`, hasAaNextToBp(dragStatus, 15, aaFor(refs.map(p => p.index)), { tm: true }), JSON.stringify(dragStatus));
   }
   await s.click(hit(0));
   await s.modifiedClick(hit(4), [CTRL]);
   const separate = await state();
+  const separateStatus = await statusParts(s);
   check(`${label}: Ctrl-click adds a separate codon without its neighbours`, separate.range === null && separate.ranges?.length === 2 && JSON.stringify(separate.picks) === JSON.stringify([refs[0].index, refs[4].index]), JSON.stringify(separate));
+  check(`${label}: separate codons show aa next to bp and GC`, separateStatus[0] === "2 stretches selected" && hasAaNextToBp(separateStatus, 6, aaFor([refs[0].index, refs[4].index])), JSON.stringify(separateStatus));
   await s.modifiedClick(hit(2), [CTRL, SHIFT]);
   const extended = await state();
+  const extendedStatus = await statusParts(s);
   check(`${label}: Ctrl-Shift-click fills from the last clicked codon and keeps other picks`, JSON.stringify(extended.picks) === JSON.stringify([refs[0].index, ...refs.slice(2).map(p => p.index)]), JSON.stringify(extended));
+  check(`${label}: extended separate codons update the status-bar aa count`, hasAaNextToBp(extendedStatus, 12, aaFor([refs[0].index, ...refs.slice(2).map(p => p.index)])), JSON.stringify(extendedStatus));
   await s.modifiedClick(hit(3), [CTRL]);
   const toggled = await state();
+  const toggledStatus = await statusParts(s);
   check(`${label}: Ctrl-click can remove a picked codon`, JSON.stringify(toggled.picks) === JSON.stringify([refs[0].index, refs[2].index, refs[4].index]), JSON.stringify(toggled));
+  check(`${label}: removing a picked codon updates the status-bar aa count`, toggledStatus[0] === "3 stretches selected" && hasAaNextToBp(toggledStatus, 9, aaFor([refs[0].index, refs[2].index, refs[4].index])), JSON.stringify(toggledStatus));
   await s.click(hit(0));
+}
+
+async function checkCodonStatus(s) {
+  await s.exec(`${doc} s.selectRange({ start: 100, end: 114 }, null, 'e2e');`);
+  const plain = await statusParts(s);
+  check("Ordinary DNA selection shows bp, GC and Tm without aa", hasBpWithoutAa(plain) && plain.includes("15 bp") && plain.some(p => /^GC [\d.]+%$/.test(p)) && plain.some(p => /^Tm /.test(p)), JSON.stringify(plain));
+  const tagPos = await s.exec(`${doc}
+    const pos = s.data.sequence.toUpperCase().indexOf('TAG');
+    if (pos < 0 || pos + 6 > s.length) return -1;
+    s.apply({ ...s.data, features: [...s.data.features, { id: 'e2e-amber', name: 'e2e-amber', type: 'CDS', start: pos, end: pos + 5, strand: 1, notes: {}, raw: {} }] }, 'Test amber codon');
+    s.select({ ranges: [{ start: pos, end: pos + 2 }], codons: { picks: [{ feature: 'e2e-amber', index: 1 }], anchor: { feature: 'e2e-amber', index: 1 } }, caret: pos + 3, anchor: pos }, 'e2e');
+    return pos;`);
+  check("Amber stop codon test site found", tagPos >= 0, String(tagPos));
+  if (tagPos < 0) return;
+  const stopOff = await statusParts(s);
+  check("A selected TAG stop codon shows 0 aa with amber suppression off", hasAaNextToBp(stopOff, 3, 0), JSON.stringify(stopOff));
+  try {
+    await s.exec("return window.__strandivo.saveSettings({ amberAsQ: true })");
+    const became1 = await s.waitFor("Array.from(document.querySelectorAll('.sv-status-left span')).map(x => x.textContent).includes('1 aa')", 5000);
+    const stopOn = await statusParts(s);
+    check("Turning amber suppression on updates a selected TAG codon to 1 aa", became1 && hasAaNextToBp(stopOn, 3, 1), JSON.stringify(stopOn));
+  } finally {
+    await s.exec("return window.__strandivo.saveSettings({ amberAsQ: false })");
+  }
+  const backTo0 = await s.waitFor("Array.from(document.querySelectorAll('.sv-status-left span')).map(x => x.textContent).includes('0 aa')", 5000);
+  const stopRestored = await statusParts(s);
+  check("Turning amber suppression off updates a selected TAG codon back to 0 aa", backTo0 && hasAaNextToBp(stopRestored, 3, 0), JSON.stringify(stopRestored));
+  await s.exec(`${doc} s.apply({ ...s.data, sequence: s.data.sequence.slice(0, arguments[0]) + 'AAA' + s.data.sequence.slice(arguments[0] + 3) }, 'Replace amber codon');`, tagPos);
+  const afterEdit = await statusParts(s);
+  check("A sequence edit clears the codon selection's aa count", hasBpWithoutAa(afterEdit), JSON.stringify(afterEdit));
+  await s.exec(`${doc} s.undo();`);
+  const afterUndo = await statusParts(s);
+  check("Undo restores the codon selection and its status-bar aa count", hasAaNextToBp(afterUndo, 3, 0), JSON.stringify(afterUndo));
+  await s.exec(`${doc} s.redo();`);
+  const afterRedo = await statusParts(s);
+  check("Redo clears the codon selection and its status-bar aa count again", hasBpWithoutAa(afterRedo), JSON.stringify(afterRedo));
+  await s.exec(`${doc} s.undo(); s.undo();`);
 }
 
 /** Collect timings on the visible Sequence tab. The second animation frame gives
@@ -740,6 +799,7 @@ async function main() {
     await s.shot("03-amino-acid-colours");
     await s.click("//button[contains(@class,'sv-chip')][normalize-space()='Colour amino acids']", "xpath");
     await checkCodonEdges(s);
+    await checkCodonStatus(s);
     const lacIdSeq = await s.exec(addTouching);
     await sleep(400);
     const seqTops = await s.exec(`const bar = document.querySelector('.sv-feature-bar[data-id="e2e-touch"]'); const lac = bar && bar.parentElement.querySelector('.sv-feature-bar[data-id="' + ${JSON.stringify(lacIdSeq)} + '"]'); return [lac?.style.top, bar?.style.top];`);
